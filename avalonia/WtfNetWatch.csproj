@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>WTF-NetWatch</AssemblyName>
+    <RootNamespace>WtfNetWatch</RootNamespace>
+    <Version>4.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Avalonia сама рисует всё окно, встроенные ресурсы WinForms не нужны -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <ApplicationIcon></ApplicationIcon>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <!-- Программа висит в фоне сутками, поэтому экономим память, а не пропускную
+         способность: серверный GC держит отдельную кучу на каждое ядро и тянет
+         за собой лишние потоки. Фоновому монитору это ни к чему. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+    <TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops>
+    <AutoreleasePoolSupport>false</AutoreleasePoolSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+  </ItemGroup>
+
+  <!-- Ядро общее с прежней версией: пробы, вердикты, движок, веб-панель.
+       Файлы интерфейса на WinForms сюда намеренно не попадают. -->
+  <ItemGroup>
+    <Compile Include="../src/WtfNetWatch.cs" Link="Core/Probes.cs" />
+    <Compile Include="../src/Engine.cs" Link="Core/Engine.cs" />
+    <Compile Include="../src/Settings.cs" Link="Core/Settings.cs" />
+    <Compile Include="../src/Tools.cs" Link="Core/Tools.cs" />
+    <Compile Include="../src/Web.cs" Link="Core/Web.cs" />
+    <Compile Include="../src/Report.cs" Link="Core/Report.cs" />
+  </ItemGroup>
+
+</Project>

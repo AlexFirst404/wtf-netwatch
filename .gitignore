@@ -12,3 +12,9 @@ settings.ini
 *.pdb
 obj/
 bin/
+
+# Собранный дистрибутив — прикладывается к релизу
+dist/
+avalonia/bin/
+avalonia/obj/
+avalonia/publish/

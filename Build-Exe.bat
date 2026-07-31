@@ -1,30 +1,32 @@
 @echo off
 rem ASCII ONLY: Cyrillic in a .bat together with chcp breaks cmd parsing.
 chcp 65001 >nul
-cd /d "%~dp0"
+cd /d "%~dp0avalonia"
 title WTF NetWatch - build
-set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
-if not exist "%CSC%" set CSC=C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe
-if not exist "%CSC%" (
+where dotnet >nul 2>&1
+if errorlevel 1 (
   echo.
-  echo   C# compiler not found. Install .NET Framework 4.x.
+  echo   .NET SDK not found. Install .NET 9 SDK from https://dotnet.microsoft.com/download
   echo.
   pause
   exit /b 1
 )
 echo.
-echo   Building WTF-NetWatch.exe ...
-"%CSC%" /nologo /target:exe /platform:anycpu /optimize+ /out:"%~dp0WTF-NetWatch.exe" /reference:System.dll /reference:System.Core.dll "%~dp0src\*.cs"
+echo   Building self-contained WTF-NetWatch.exe ...
+echo   (first run downloads NuGet packages, may take a few minutes)
+echo.
+dotnet publish WtfNetWatch.csproj -c Release -r win-x64 --self-contained true ^
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true ^
+  -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "%~dp0dist"
 if errorlevel 1 (
   echo.
   echo   BUILD FAILED
-  echo   If the error says the file is in use: close the running WTF-NetWatch.exe first
-  echo   ^(Ctrl+C in its window, or Task Manager^), then build again.
+  echo   If the error says the file is in use: close the running WTF-NetWatch.exe first.
   echo.
   pause
   exit /b 1
 )
 echo.
-echo   OK: WTF-NetWatch.exe
+echo   OK: dist\WTF-NetWatch.exe
 echo.
 pause
