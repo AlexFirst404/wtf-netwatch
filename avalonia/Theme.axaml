@@ -227,12 +227,21 @@
     <Setter Property="SelectionBrush" Value="#2E4A7D"/>
     <Setter Property="SelectionForegroundBrush" Value="#FFFFFF"/>
   </Style>
-  <Style Selector="TextBox /template/ TextPresenter#PART_TextPresenter">
-    <Setter Property="Margin" Value="2,0,0,0"/>
-  </Style>
+  <!--
+    Каретка «наезжала на текст» вот почему: подсказка (watermark) в Avalonia
+    остаётся видимой и после того, как поле получило фокус. Мигающий курсор
+    рисуется в нулевой позиции — ровно поверх первой буквы подсказки.
+    Отступами это не лечится, они сдвигают и то и другое одинаково.
+    Правильное решение — убирать подсказку, как только в поле начали работать.
+  -->
   <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
-    <Setter Property="Margin" Value="2,0,0,0"/>
     <Setter Property="Foreground" Value="{StaticResource Faint}"/>
+  </Style>
+  <Style Selector="TextBox:focus /template/ TextBlock#PART_Watermark">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+  <Style Selector="TextBox:focus-within /template/ TextBlock#PART_Watermark">
+    <Setter Property="IsVisible" Value="False"/>
   </Style>
   <Style Selector="TextBox /template/ Border#PART_BorderElement">
     <Setter Property="Transitions">

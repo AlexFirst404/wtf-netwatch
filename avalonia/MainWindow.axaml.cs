@@ -13,6 +13,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace WtfNetWatch.Ui
 {
@@ -47,6 +48,8 @@ namespace WtfNetWatch.Ui
             BuildOverview();
             BuildStaticIcons();
             LoadSettingsIntoUi();
+            HideWatermarkOnFocus(UrlBox);
+            HideWatermarkOnFocus(SitesBox);
 
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             timer.Tick += (_, __) => { Refresh(); DrainAlerts(); };
@@ -55,6 +58,21 @@ namespace WtfNetWatch.Ui
             this.GetObservable(BoundsProperty).Subscribe(new AnonObserver(_ => Adapt()));
             Opened += (_, __) => { Adapt(); Refresh(); Go(0); };
             Closing += OnClosing;
+        }
+
+        // Подсказка в поле не должна оставаться под курсором ввода: мигающая
+        // каретка рисуется в нулевой позиции и ложится прямо на первую букву —
+        // выглядит как «палочка съехала на текст».
+        //
+        // Делаем это кодом, а не стилем на :focus, намеренно: псевдокласс
+        // срабатывает не во всех сценариях (например, когда окно ещё не
+        // активировано), а убрать саму подсказку — надёжно при любом раскладе.
+        static void HideWatermarkOnFocus(TextBox box)
+        {
+            if (box == null) return;
+            string saved = box.Watermark;
+            box.GotFocus += (_, __) => { saved = box.Watermark ?? saved; box.Watermark = null; };
+            box.LostFocus += (_, __) => { if (string.IsNullOrEmpty(box.Text)) box.Watermark = saved; };
         }
 
         // ── навигация ────────────────────────────────────────────────────────
@@ -1152,19 +1170,35 @@ namespace WtfNetWatch.Ui
             {
                 System.IO.Directory.CreateDirectory(dir);
                 string[] names = { "1-overview", "2-charts", "3-incidents", "4-checks", "5-settings" };
+                var scrollers = new ScrollViewer[] { PageOverview, null, null, PageChecks, PageSettings };
                 for (int i = 0; i < names.Length; i++)
                 {
                     Go(i);
                     Refresh();
                     if (i == 1) RefreshCharts();
                     Dispatcher.UIThread.RunJobs();
-                    var size = new PixelSize(Math.Max(2, (int)Bounds.Width), Math.Max(2, (int)Bounds.Height));
-                    using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96));
-                    rtb.Render(this);
-                    rtb.Save(System.IO.Path.Combine(dir, names[i] + ".png"));
+                    Shot(dir, names[i]);
+
+                    // Второй снимок — страница, прокрученная до конца. Именно так
+                    // проверяется, что последний блок реально доступен.
+                    if (scrollers[i] != null)
+                    {
+                        scrollers[i].ScrollToEnd();
+                        Dispatcher.UIThread.RunJobs();
+                        Shot(dir, names[i] + "-bottom");
+                        scrollers[i].Offset = new Vector(0, 0);
+                    }
                 }
             }
             catch (Exception ex) { App.LogCrash(ex); }
+        }
+
+        void Shot(string dir, string name)
+        {
+            var size = new PixelSize(Math.Max(2, (int)Bounds.Width), Math.Max(2, (int)Bounds.Height));
+            using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96));
+            rtb.Render(this);
+            rtb.Save(System.IO.Path.Combine(dir, name + ".png"));
         }
 
         // ── настройки ────────────────────────────────────────────────────────

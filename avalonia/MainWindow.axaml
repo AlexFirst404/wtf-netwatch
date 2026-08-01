@@ -58,8 +58,11 @@
     <Grid Grid.Column="1">
 
       <!-- ─────── Обзор ─────── -->
-      <ScrollViewer x:Name="PageOverview" Padding="22,18,22,56">
-        <StackPanel x:Name="OverviewStack" Spacing="13"/>
+      <!-- Нижний запас задаём отступом СОДЕРЖИМОГО, а не Padding у ScrollViewer:
+           padding не увеличивает прокручиваемую область, и до последнего блока
+           просто нельзя долистать. -->
+      <ScrollViewer x:Name="PageOverview" Padding="22,18,22,0">
+        <StackPanel x:Name="OverviewStack" Spacing="13" Margin="0,0,0,60"/>
       </ScrollViewer>
 
       <!-- ─────── Графики ─────── -->
@@ -109,15 +112,15 @@
           <Button x:Name="BtnDiagFolder" Click="OnOpenDiag" Margin="0,0,0,8"/>
         </WrapPanel>
         <Border Grid.Row="1" Classes="card" Padding="0" ClipToBounds="True">
-          <ScrollViewer Padding="0,0,0,20">
-            <ItemsControl x:Name="IncList"/>
+          <ScrollViewer>
+            <ItemsControl x:Name="IncList" Margin="0,0,0,24"/>
           </ScrollViewer>
         </Border>
       </Grid>
 
       <!-- ─────── Проверки ─────── -->
-      <ScrollViewer x:Name="PageChecks" IsVisible="False" Padding="22,18,22,56">
-        <StackPanel Spacing="13">
+      <ScrollViewer x:Name="PageChecks" IsVisible="False" Padding="22,18,22,0">
+        <StackPanel Spacing="13" Margin="0,0,0,60">
 
           <!-- узлы -->
           <Border Classes="card">
@@ -215,8 +218,8 @@
       </ScrollViewer>
 
       <!-- ─────── Настройки ─────── -->
-      <ScrollViewer x:Name="PageSettings" IsVisible="False" Padding="22,18,22,64">
-        <StackPanel Spacing="13" MaxWidth="760" HorizontalAlignment="Left">
+      <ScrollViewer x:Name="PageSettings" IsVisible="False" Padding="22,18,22,0">
+        <StackPanel Spacing="13" MaxWidth="760" HorizontalAlignment="Left" Margin="0,0,0,68">
 
           <Border Classes="card">
             <StackPanel Spacing="14">
