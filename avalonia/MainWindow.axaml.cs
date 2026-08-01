@@ -27,9 +27,8 @@ namespace WtfNetWatch.Ui
 
         // блоки «Обзора» — порядок хранится в настройках и меняется мышью
         readonly Dictionary<string, Border> blocks = new();
-        readonly Dictionary<string, Action> refreshers = new();
         string dragId;
-        Point dragStart;
+        Border dragging;
 
         // элементы, которые обновляются каждую секунду
         Border statusStripe; TextBlock statusCode, statusText, statusDetail, statusFix; Border fixBox;
@@ -46,6 +45,12 @@ namespace WtfNetWatch.Ui
 
             BuildNav();
             BuildOverview();
+            // Перетаскивание слушаем на контейнере: он не исчезает при перестановке.
+            // PointerCaptureLost — страховка: даже если указатель отберут (окно
+            // потеряло фокус, курсор ушёл за пределы), перетаскивание закроется.
+            OverviewStack.PointerMoved += OnDragMove;
+            OverviewStack.PointerReleased += (_, __) => EndDrag();
+            OverviewStack.PointerCaptureLost += (_, __) => EndDrag();
             BuildStaticIcons();
             LoadSettingsIntoUi();
             HideWatermarkOnFocus(UrlBox);
@@ -263,48 +268,94 @@ namespace WtfNetWatch.Ui
             host.PointerEntered += (_, __) => handle.Opacity = 0.85;
             host.PointerExited += (_, __) => { if (dragId != id) handle.Opacity = 0; };
 
+            // Захват ставим НА КОНТЕЙНЕР, а не на саму ручку. Перестановка удаляет
+            // блок из дерева и вставляет обратно, а удаление сбрасывает захват
+            // указателя — событие отпускания до ручки уже не доходит, и блок
+            // навсегда остаётся в состоянии перетаскивания. Контейнер же на месте
+            // всегда, поэтому и отпускание, и потеря захвата гарантированно придут.
             handle.PointerPressed += (s, e) =>
             {
+                dragging = host;
                 dragId = id;
-                dragStart = e.GetPosition(OverviewStack);
                 host.Classes.Add("dragging");
-                e.Pointer.Capture(handle);
-            };
-            handle.PointerMoved += (s, e) =>
-            {
-                if (dragId != id) return;
-                MoveBlock(host, e.GetPosition(OverviewStack));
-            };
-            handle.PointerReleased += (s, e) =>
-            {
-                if (dragId != id) return;
-                dragId = null;
-                host.Classes.Remove("dragging");
-                handle.Opacity = 0;
-                e.Pointer.Capture(null);
-                App.Cfg2.OverviewOrder = CurrentOrder();
-                App.Cfg2.Save();
+                e.Pointer.Capture(OverviewStack);
+                e.Handled = true;
             };
             return host;
         }
 
-        // Живая перестановка: блок встаёт туда, где сейчас курсор.
-        // Так понятнее, чем «отпусти и посмотри, что вышло».
+        void OnDragMove(object s, PointerEventArgs e)
+        {
+            if (dragging == null) return;
+            MoveBlock(dragging, e.GetPosition(OverviewStack));
+        }
+
+        void EndDrag()
+        {
+            if (dragging == null) return;
+            dragging = null;
+            dragId = null;
+            // Класс снимаем со всех блоков: если что-то пойдёт не так, серым
+            // не залипнет ничего.
+            foreach (var b in OverviewStack.Children.OfType<Border>())
+                b.Classes.Remove("dragging");
+            App.Cfg2.OverviewOrder = CurrentOrder();
+            App.Cfg2.Save();
+        }
+
+        // Живая перестановка: блок переезжает, как только курсор перешёл середину
+        // соседа. Так понятнее, чем «отпусти и посмотри, что вышло».
         void MoveBlock(Border host, Point pos)
         {
             var items = OverviewStack.Children.OfType<Control>().ToList();
             int from = items.IndexOf(host);
             if (from < 0) return;
+
             int to = from;
             for (int i = 0; i < items.Count; i++)
             {
+                if (i == from) continue;
                 var b = items[i].Bounds;
-                if (pos.Y >= b.Y && pos.Y <= b.Y + b.Height) { to = i; break; }
-                if (pos.Y < b.Y) { to = Math.Max(0, i - (i > from ? 0 : 0)); break; }
+                double mid = b.Y + b.Height / 2;
+                if (i < from && pos.Y < mid) { to = i; break; }   // выше — встаём перед первым подходящим
+                if (i > from && pos.Y > mid) to = i;              // ниже — идём до самого дальнего
             }
             if (to == from) return;
+
             OverviewStack.Children.RemoveAt(from);
             OverviewStack.Children.Insert(Math.Min(to, OverviewStack.Children.Count), host);
+        }
+
+        // Самопроверка перетаскивания: гоняем полный цикл без мыши и смотрим,
+        // что порядок сменился и ни один блок не остался в состоянии переноса.
+        public string DragSelfTest()
+        {
+            var sb = new StringBuilder();
+            string before = CurrentOrder();
+
+            var target = blocks["path"];
+            dragging = target; dragId = "path";
+            target.Classes.Add("dragging");
+            sb.AppendLine("схвачен блок «path», класс dragging: " +
+                          target.Classes.Contains("dragging"));
+
+            MoveBlock(target, new Point(10, 0));            // тянем в самый верх
+            sb.AppendLine("после переноса вверх : " + CurrentOrder());
+
+            MoveBlock(target, new Point(10, 100000));       // и в самый низ
+            sb.AppendLine("после переноса вниз  : " + CurrentOrder());
+
+            EndDrag();
+
+            int stuck = OverviewStack.Children.OfType<Border>()
+                        .Count(b => b.Classes.Contains("dragging"));
+            sb.AppendLine();
+            sb.AppendLine("было           : " + before);
+            sb.AppendLine("стало          : " + CurrentOrder());
+            sb.AppendLine("залипших блоков: " + stuck + (stuck == 0 ? "  ← ни один не остался серым" : "  ← ПРОБЛЕМА"));
+            sb.AppendLine("состояние сброшено: " + (dragging == null && dragId == null));
+            sb.AppendLine("порядок сохранён  : " + App.Cfg2.OverviewOrder);
+            return sb.ToString();
         }
 
         void OnResetOrder(object s, RoutedEventArgs e)

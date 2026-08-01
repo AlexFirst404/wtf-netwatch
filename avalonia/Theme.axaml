@@ -452,19 +452,24 @@
     <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
   </Style>
 
-  <!-- Блок «Обзора», который можно перетаскивать -->
+  <!-- Блок «Обзора», который можно перетаскивать.
+       Схваченный блок не гасим прозрачностью: полупрозрачный серый читается как
+       «сломалось». Вместо этого слегка приподнимаем и подсвечиваем контур —
+       ощущение, что предмет взяли в руку, а не что он отвалился. -->
   <Style Selector="Border.draggable">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
     <Setter Property="Transitions">
       <Transitions>
-        <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
       </Transitions>
     </Setter>
-    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
   </Style>
   <Style Selector="Border.draggable.dragging">
-    <Setter Property="Opacity" Value="0.55"/>
-    <Setter Property="RenderTransform" Value="scale(0.99)"/>
+    <Setter Property="Opacity" Value="0.97"/>
+    <Setter Property="RenderTransform" Value="scale(1.012)"/>
+    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
   </Style>
 
   <Style Selector="Separator">

@@ -36,6 +36,7 @@ namespace WtfNetWatch.Ui
                 if (a is "install" or "autostart") { App.SetAutostart(true); return 0; }
                 if (a is "remove" or "uninstall") { App.SetAutostart(false); return 0; }
                 if (a is "tray" or "minimized" or "nobrowser") hidden = true;
+                if (a == "dragtest") { AvApp.DragTest = true; AvApp.ShotWait = 6; }
                 if (a == "diag")
                 {
                     // Собрать диагностику и выйти — удобно, когда окно открывать некогда.

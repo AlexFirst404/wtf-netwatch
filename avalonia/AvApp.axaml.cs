@@ -18,6 +18,7 @@ namespace WtfNetWatch.Ui
         public static string ShotDir;
         public static int ShotWait = 25;
         public static int ShotW, ShotH;
+        public static bool DragTest;
 
         public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -40,6 +41,22 @@ namespace WtfNetWatch.Ui
 
                 // Режим снимка: отрисовать все страницы окна в PNG и выйти.
                 // Нужен, чтобы можно было показать интерфейс, не имея доступа к экрану.
+                if (DragTest)
+                {
+                    Win.Show();
+                    var dt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(ShotWait) };
+                    dt.Tick += (_, __) =>
+                    {
+                        dt.Stop();
+                        System.IO.File.WriteAllText(
+                            System.IO.Path.Combine(Cfg.LogDir, "dragtest.txt"),
+                            Win.DragSelfTest(), new System.Text.UTF8Encoding(true));
+                        desktop.Shutdown();
+                    };
+                    dt.Start();
+                    return;
+                }
+
                 if (ShotDir != null)
                 {
                     if (ShotW > 0) { Win.Width = ShotW; Win.Height = ShotH; }
