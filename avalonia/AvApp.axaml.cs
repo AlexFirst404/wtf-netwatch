@@ -95,13 +95,14 @@ namespace WtfNetWatch.Ui
         {
             try
             {
-                int sev = 0; bool up = true; int downFor = 0; string text = "работает";
+                int sev = 0; bool up = true; int downFor = 0; string text = "работает"; string verdict = "";
                 lock (Store.Lock)
                 {
                     if (Store.Rows.Count > 0)
                     {
                         var last = Store.Rows[^1];
                         sev = last.Sev;
+                        verdict = last.Verdict;
                         text = Verdicts.Text(last.Verdict);
                     }
                     if (Store.Pulse.Count > 0)
@@ -123,19 +124,22 @@ namespace WtfNetWatch.Ui
 
                 if (up != lastUp)
                 {
-                    if (!up && App.Cfg2.NotifyOnOutage) Notify("Интернет пропал", text);
-                    else if (up && App.Cfg2.NotifyOnRecover) Notify("Связь вернулась", "Интернет снова работает.");
+                    // Уведомления идут через общую очередь, а не напрямую: так все
+                    // они проходят одни и те же правила и паузу между повторами.
+                    if (!up && App.Cfg2.NotifyOnOutage)
+                        Store.Raise("outage", "Интернет пропал", text, 3, 20);
+                    else if (up && App.Cfg2.NotifyOnRecover)
+                        Store.Raise("recover", "Связь вернулась",
+                            downFor > 0 ? "Не работало " + downFor + " с." : "Интернет снова работает.", 0, 20);
                     lastUp = up;
                 }
+
+                if (App.Cfg2.NotifyOnVerdict && lastVerdict != null && lastVerdict != verdict && up)
+                    Store.Raise("verdict:" + verdict, "Диагноз сменился", text, sev, 90);
+                lastVerdict = verdict;
             }
             catch { }
         }
-
-        // У TrayIcon в Avalonia нет всплывающих уведомлений, поэтому показываем
-        // их окном самого приложения — оно и так тёмное, вписывается.
-        static void Notify(string title, string body)
-        {
-            try { Dispatcher.UIThread.Post(() => Toast.Show(title, body)); } catch { }
-        }
+        static string lastVerdict;
     }
 }

@@ -2,15 +2,23 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <!--
-    Минимализм здесь означает: мало линий, много воздуха, один акцентный цвет.
-    Границы почти не видны — форму держат фон и отступы, а не рамки.
-    Все состояния (наведение, нажатие, фокус) описаны явно, иначе интерфейс
-    ощущается мёртвым.
+    Минимализм здесь: мало линий, много воздуха, один акцентный цвет.
+    Форму держат фон и отступы, а не рамки.
+
+    Про движение. Встроенные кривые слишком вялые, поэтому везде свои сплайны.
+    Правила простые:
+      · появление и исчезновение — ease-out (0.23,1,0.32,1): резкий старт,
+        интерфейс кажется отзывчивым;
+      · перемещение по экрану — ease-in-out (0.77,0,0.175,1);
+      · ease-in не используем нигде: он тормозит именно в тот момент,
+        когда пользователь смотрит внимательнее всего;
+      · длительности держим до 200 мс — интерфейсные анимации длиннее
+        начинают ощущаться как задержка;
+      · ничего не появляется из scale(0) — только из 0.96 с прозрачностью.
   -->
 
   <Styles.Resources>
     <!-- Палитра -->
-    <Color x:Key="BgColor">#0B0E13</Color>
     <SolidColorBrush x:Key="Bg" Color="#0B0E13"/>
     <SolidColorBrush x:Key="Surface" Color="#12161D"/>
     <SolidColorBrush x:Key="SurfaceHi" Color="#171C25"/>
@@ -31,8 +39,8 @@
     <SolidColorBrush x:Key="Bad" Color="#F87171"/>
     <SolidColorBrush x:Key="BadDeep" Color="#DC2626"/>
 
-    <CornerRadius x:Key="R">10</CornerRadius>
-    <CornerRadius x:Key="RSm">7</CornerRadius>
+    <CornerRadius x:Key="R">12</CornerRadius>
+    <CornerRadius x:Key="RSm">8</CornerRadius>
   </Styles.Resources>
 
   <!-- ─────────────── Окно ─────────────── -->
@@ -77,17 +85,17 @@
     <Setter Property="Foreground" Value="{StaticResource TextBright}"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
-  <Style Selector="TextBlock.big">
-    <Setter Property="FontSize" Value="30"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Foreground" Value="{StaticResource TextBright}"/>
-  </Style>
   <Style Selector="TextBlock.mono">
     <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace"/>
     <Setter Property="FontSize" Value="12"/>
   </Style>
+  <Style Selector="SelectableTextBlock.mono">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="SelectionBrush" Value="#2E4A7D"/>
+  </Style>
 
-  <!-- ─────────────── Карточка ─────────────── -->
+  <!-- ─────────────── Карточки ─────────────── -->
   <Style Selector="Border.card">
     <Setter Property="Background" Value="{StaticResource Surface}"/>
     <Setter Property="CornerRadius" Value="{StaticResource R}"/>
@@ -95,6 +103,7 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="16"/>
   </Style>
+
   <Style Selector="Border.tile">
     <Setter Property="Background" Value="{StaticResource Surface}"/>
     <Setter Property="CornerRadius" Value="{StaticResource R}"/>
@@ -103,8 +112,8 @@
     <Setter Property="Padding" Value="14"/>
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15"/>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.15"/>
+        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
       </Transitions>
     </Setter>
   </Style>
@@ -113,21 +122,25 @@
     <Setter Property="BorderBrush" Value="#2A3342"/>
   </Style>
 
-  <!-- ─────────────── Кнопки ─────────────── -->
+  <!-- ─────────────── Кнопки ───────────────
+       Нажатие обязано быть заметным: без отклика кнопка ощущается мёртвой.
+       Масштаб мелкий (0.97) — этого достаточно, чтобы палец «почувствовал» реакцию. -->
   <Style Selector="Button">
     <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
     <Setter Property="Foreground" Value="{StaticResource Text}"/>
     <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
-    <Setter Property="Padding" Value="14,8"/>
+    <Setter Property="Padding" Value="14,9"/>
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.13"/>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.13"/>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
+        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
       </Transitions>
     </Setter>
   </Style>
@@ -136,15 +149,29 @@
     <Setter Property="BorderBrush" Value="#303A4A"/>
     <Setter Property="TextBlock.Foreground" Value="{StaticResource TextBright}"/>
   </Style>
+  <Style Selector="Button:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)"/>
+  </Style>
   <Style Selector="Button:pressed /template/ ContentPresenter">
     <Setter Property="Background" Value="#0E1218"/>
   </Style>
-  <Style Selector="Button.accent">
+  <Style Selector="Button:disabled /template/ ContentPresenter">
+    <Setter Property="Opacity" Value="0.45"/>
+  </Style>
+
+  <!-- Класс называется primary, а не accent: accent занят самой Avalonia Fluent,
+       её стиль перебивает наш и кнопка получается системного цвета. -->
+  <Style Selector="Button.primary">
     <Setter Property="Background" Value="{StaticResource AccentSoft}"/>
     <Setter Property="BorderBrush" Value="#2E4A7D"/>
     <Setter Property="Foreground" Value="#CFE0FF"/>
   </Style>
-  <Style Selector="Button.accent:pointerover /template/ ContentPresenter">
+  <Style Selector="Button.primary /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource AccentSoft}"/>
+    <Setter Property="BorderBrush" Value="#2E4A7D"/>
+    <Setter Property="TextBlock.Foreground" Value="#CFE0FF"/>
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="#26406E"/>
     <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
   </Style>
@@ -158,7 +185,9 @@
     <Setter Property="TextBlock.Foreground" Value="{StaticResource TextBright}"/>
   </Style>
 
-  <!-- ─────────────── Навигация ─────────────── -->
+  <!-- ─────────────── Навигация ───────────────
+       Подсветку активного пункта ставит код (см. MainWindow.Go): через классы
+       она залипала. Анимацию фона тут отключаем, чтобы не ловить полукадры. -->
   <Style Selector="Button.nav">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
@@ -167,28 +196,23 @@
     <Setter Property="HorizontalContentAlignment" Value="Left"/>
     <Setter Property="Padding" Value="12,10"/>
     <Setter Property="Margin" Value="8,1"/>
-    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="CornerRadius" Value="9"/>
     <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Transitions">
+      <Transitions/>
+    </Setter>
   </Style>
   <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
     <Setter Property="TextBlock.Foreground" Value="{StaticResource Text}"/>
   </Style>
-  <!--
-    Активный пункт подсвечивается из кода (MainWindow.Go), а не классом.
-    Через стиль .on подсветка залипала: снятие класса не возвращало фон
-    ContentPresenter обратно, и подсвеченными оказывались сразу несколько
-    пунктов. Явная установка Background/Foreground такого не допускает.
-    Анимацию фона для навигации тоже отключаем — иначе кадр может попасть
-    на середину перехода.
-  -->
-  <Style Selector="Button.nav">
-    <Setter Property="Transitions">
-      <Transitions/>
-    </Setter>
+  <Style Selector="Button.nav:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.985)"/>
   </Style>
 
-  <!-- ─────────────── Поля ввода ─────────────── -->
+  <!-- ─────────────── Поля ввода ───────────────
+       Внутреннему презентеру нужен свой отступ: иначе каретка встаёт вплотную
+       к первому символу и наезжает на него. -->
   <Style Selector="TextBox">
     <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
     <Setter Property="Foreground" Value="{StaticResource Text}"/>
@@ -196,9 +220,26 @@
     <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
-    <Setter Property="Padding" Value="11,8"/>
+    <Setter Property="Padding" Value="12,9"/>
+    <Setter Property="MinHeight" Value="38"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="SelectionBrush" Value="#2E4A7D"/>
+    <Setter Property="SelectionForegroundBrush" Value="#FFFFFF"/>
+  </Style>
+  <Style Selector="TextBox /template/ TextPresenter#PART_TextPresenter">
+    <Setter Property="Margin" Value="2,0,0,0"/>
+  </Style>
+  <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
+    <Setter Property="Margin" Value="2,0,0,0"/>
+    <Setter Property="Foreground" Value="{StaticResource Faint}"/>
+  </Style>
+  <Style Selector="TextBox /template/ Border#PART_BorderElement">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
     <Setter Property="BorderBrush" Value="#2A3342"/>
@@ -214,27 +255,137 @@
     <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="MinHeight" Value="38"/>
+  </Style>
+  <Style Selector="NumericUpDown /template/ TextBox">
+    <Setter Property="MinHeight" Value="36"/>
+  </Style>
+  <!-- Стрелки счётчика: свои, тонкие, вместо жирных системных -->
+  <Style Selector="NumericUpDown /template/ RepeatButton">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="CornerRadius" Value="6"/>
+  </Style>
+  <Style Selector="NumericUpDown /template/ RepeatButton:pointerover">
+    <Setter Property="Background" Value="{StaticResource SurfaceHover}"/>
+    <Setter Property="Foreground" Value="{StaticResource TextBright}"/>
+  </Style>
+  <Style Selector="NumericUpDown /template/ PathIcon">
+    <Setter Property="Width" Value="10"/>
+    <Setter Property="Height" Value="10"/>
   </Style>
 
+  <!-- ─────────────── Выпадающий список ───────────────
+       Системная стрелка заменена на такой же шеврон, как в остальном
+       интерфейсе, и разворачивается при открытии. -->
   <Style Selector="ComboBox">
     <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
     <Setter Property="Foreground" Value="{StaticResource Text}"/>
     <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
-    <Setter Property="Padding" Value="11,7"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="MinHeight" Value="38"/>
     <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="ComboBox /template/ Border#Background">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="#2A3342"/>
+    <Setter Property="Background" Value="{StaticResource SurfaceHover}"/>
+  </Style>
+  <Style Selector="ComboBox:focus /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+  </Style>
+  <Style Selector="ComboBox /template/ PathIcon#DropDownGlyph">
+    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Width" Value="11"/>
+    <Setter Property="Height" Value="11"/>
+    <Setter Property="Data" Value="M6.5 9.5 12 15l5.5-5.5"/>
+    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.23,1,0.32,1"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="ComboBox:dropdownopen /template/ PathIcon#DropDownGlyph">
+    <Setter Property="RenderTransform" Value="rotate(180deg)"/>
+    <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+  </Style>
+  <!-- Список раскрывается из 0.97, а не из нуля: ничто в жизни не возникает из ничего -->
+  <Style Selector="ComboBox /template/ Popup#PART_Popup > Border">
+    <Setter Property="Background" Value="{StaticResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
+  </Style>
+  <Style Selector="ComboBoxItem">
+    <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="Padding" Value="11,8"/>
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Margin" Value="4,1"/>
+  </Style>
+  <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource SurfaceHover}"/>
+  </Style>
+  <Style Selector="ComboBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource AccentSoft}"/>
+    <Setter Property="TextBlock.Foreground" Value="#CFE0FF"/>
   </Style>
 
-  <!-- ─────────────── Переключатель ─────────────── -->
+  <!-- ─────────────── Аккордеон ─────────────── -->
+  <Style Selector="Expander">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#PART_toggle">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0,4"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#PART_toggle:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
+  </Style>
+  <Style Selector="Expander /template/ ToggleButton#PART_toggle /template/ Path#ExpandCollapseChevron">
+    <Setter Property="Fill" Value="{StaticResource Muted}"/>
+    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="0.23,1,0.32,1"/>
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <!-- ─────────────── Переключатель ───────────────
+       Включённый красим акцентом: на серой заливке Fluent непонятно,
+       включено что-то или нет. -->
   <Style Selector="ToggleSwitch">
     <Setter Property="Foreground" Value="{StaticResource Text}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="OnContent" Value=""/>
     <Setter Property="OffContent" Value=""/>
     <Setter Property="Padding" Value="0"/>
+    <Setter Property="Cursor" Value="Hand"/>
   </Style>
-  <!-- Включённый переключатель красим акцентом: иначе по серой заливке
-       Fluent непонятно, включено что-то или нет. -->
+  <Style Selector="ToggleSwitch /template/ Border#SwitchKnobBounds">
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="0.23,1,0.32,1"/>
+      </Transitions>
+    </Setter>
+  </Style>
   <Style Selector="ToggleSwitch:checked /template/ Border#SwitchKnobBounds">
     <Setter Property="Background" Value="{StaticResource Accent}"/>
   </Style>
@@ -265,7 +416,7 @@
     <Setter Property="Background" Value="#323C4C"/>
   </Style>
 
-  <!-- ─────────────── Значки-метки ─────────────── -->
+  <!-- ─────────────── Метки и строки ─────────────── -->
   <Style Selector="Border.pill">
     <Setter Property="CornerRadius" Value="20"/>
     <Setter Property="Padding" Value="9,3"/>
@@ -278,23 +429,47 @@
     <Setter Property="Padding" Value="11,5"/>
   </Style>
 
-  <!-- ─────────────── Строки таблиц ─────────────── -->
   <Style Selector="Border.row">
-    <Setter Property="Padding" Value="14,10"/>
+    <Setter Property="Padding" Value="14,11"/>
     <Setter Property="BorderBrush" Value="{StaticResource LineSoft}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
     <Setter Property="Transitions">
-      <Transitions><BrushTransition Property="Background" Duration="0:0:0.12"/></Transitions>
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.13" Easing="0.23,1,0.32,1"/>
+      </Transitions>
     </Setter>
   </Style>
   <Style Selector="Border.row:pointerover">
     <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
   </Style>
 
+  <!-- Блок «Обзора», который можно перетаскивать -->
+  <Style Selector="Border.draggable">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="0.23,1,0.32,1"/>
+      </Transitions>
+    </Setter>
+    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
+  </Style>
+  <Style Selector="Border.draggable.dragging">
+    <Setter Property="Opacity" Value="0.55"/>
+    <Setter Property="RenderTransform" Value="scale(0.99)"/>
+  </Style>
+
   <Style Selector="Separator">
     <Setter Property="Background" Value="{StaticResource Line}"/>
     <Setter Property="Height" Value="1"/>
     <Setter Property="Margin" Value="0,10"/>
+  </Style>
+
+  <Style Selector="ProgressBar">
+    <Setter Property="Background" Value="#1B222D"/>
+    <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+    <Setter Property="CornerRadius" Value="20"/>
+    <Setter Property="MinHeight" Value="6"/>
+    <Setter Property="Height" Value="6"/>
   </Style>
 
 </Styles>

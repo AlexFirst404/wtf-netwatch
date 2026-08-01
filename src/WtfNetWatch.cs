@@ -128,6 +128,19 @@ namespace WtfNetWatch
                 catch { return; }
             }
         }
+        // Кодировку консоли определяем один раз. На .NET Core кодовые страницы
+        // вроде 866 доступны только после регистрации провайдера.
+        static Encoding oemEnc;
+        public static Encoding Oem()
+        {
+            if (oemEnc != null) return oemEnc;
+            try { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); } catch { }
+            try { oemEnc = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage); } catch { }
+            if (oemEnc == null) { try { oemEnc = Encoding.GetEncoding(866); } catch { } }
+            if (oemEnc == null) oemEnc = Encoding.UTF8;
+            return oemEnc;
+        }
+
         // Запуск внешней утилиты с жёстким таймаутом: один зависший netsh
         // не должен вешать весь сторож.
         public static string Run(string exe, string args, int timeoutMs)
@@ -139,6 +152,11 @@ namespace WtfNetWatch
                 psi.CreateNoWindow = true;
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
+                // Консольные утилиты Windows пишут в OEM-кодировке (на русской системе
+                // это 866), а .NET читает поток как UTF-8 — отсюда каша вместо русского
+                // текста в снимках аварий.
+                psi.StandardOutputEncoding = Oem();
+                psi.StandardErrorEncoding = Oem();
                 using (var p = Process.Start(psi))
                 {
                     var sb = new StringBuilder();

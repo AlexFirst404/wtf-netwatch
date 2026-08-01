@@ -25,10 +25,20 @@ namespace WtfNetWatch
         public bool StartMinimized = false;
         public bool CloseToTray = true;
 
-        // ── уведомления
+        // ── уведомления (свои, не системные)
         public bool NotifyOnOutage = true;
         public bool NotifyOnRecover = true;
+        public bool NotifyOnLatency = true;     // задержка выше порога
+        public bool NotifyOnVerdict = true;     // сменился диагноз (роутер/провайдер/VPN)
+        public bool NotifyOnSite = false;       // сайт из списка стал недоступен
         public bool SoundOnOutage = false;
+        public int NotifySeconds = 5;           // сколько висит уведомление
+        public string NotifyCorner = "br";      // br, bl, tr, tl
+
+        // ── пороги, по которым бьём тревогу
+        public int AlertLatencyMs = 1500;       // отклик выше этого = проблема
+        public int AlertJitterMs = 300;         // разброс отклика
+        public int AlertLossPct = 20;           // потери по пульсу за минуту
 
         // ── веб-панель
         public bool WebEnabled = true;
@@ -48,6 +58,9 @@ namespace WtfNetWatch
 
         // ── хранение логов
         public int LogKeepDays = 14;
+
+        // ── порядок блоков на «Обзоре» (перетаскиваются мышью)
+        public string OverviewOrder = "status,pulse,timeline,kpis,tiles,path";
 
         public static string FilePath;
 
@@ -78,7 +91,16 @@ namespace WtfNetWatch
                         case "closetotray": s.CloseToTray = Bool(v, s.CloseToTray); break;
                         case "notifyonoutage": s.NotifyOnOutage = Bool(v, s.NotifyOnOutage); break;
                         case "notifyonrecover": s.NotifyOnRecover = Bool(v, s.NotifyOnRecover); break;
+                        case "notifyonlatency": s.NotifyOnLatency = Bool(v, s.NotifyOnLatency); break;
+                        case "notifyonverdict": s.NotifyOnVerdict = Bool(v, s.NotifyOnVerdict); break;
+                        case "notifyonsite": s.NotifyOnSite = Bool(v, s.NotifyOnSite); break;
                         case "soundonoutage": s.SoundOnOutage = Bool(v, s.SoundOnOutage); break;
+                        case "notifyseconds": s.NotifySeconds = Int(v, s.NotifySeconds); break;
+                        case "notifycorner": s.NotifyCorner = v; break;
+                        case "alertlatencyms": s.AlertLatencyMs = Int(v, s.AlertLatencyMs); break;
+                        case "alertjitterms": s.AlertJitterMs = Int(v, s.AlertJitterMs); break;
+                        case "alertlosspct": s.AlertLossPct = Int(v, s.AlertLossPct); break;
+                        case "overvieworder": s.OverviewOrder = v; break;
                         case "webenabled": s.WebEnabled = Bool(v, s.WebEnabled); break;
                         case "speedtestenabled": s.SpeedTestEnabled = Bool(v, s.SpeedTestEnabled); break;
                         case "speedtestminutes": s.SpeedTestMinutes = Int(v, s.SpeedTestMinutes); break;
@@ -114,7 +136,18 @@ namespace WtfNetWatch
                 sb.AppendLine();
                 sb.AppendLine("notifyOnOutage=" + B(NotifyOnOutage));
                 sb.AppendLine("notifyOnRecover=" + B(NotifyOnRecover));
+                sb.AppendLine("notifyOnLatency=" + B(NotifyOnLatency));
+                sb.AppendLine("notifyOnVerdict=" + B(NotifyOnVerdict));
+                sb.AppendLine("notifyOnSite=" + B(NotifyOnSite));
                 sb.AppendLine("soundOnOutage=" + B(SoundOnOutage));
+                sb.AppendLine("notifySeconds=" + NotifySeconds.ToString(Cfg.Inv));
+                sb.AppendLine("notifyCorner=" + NotifyCorner);
+                sb.AppendLine();
+                sb.AppendLine("alertLatencyMs=" + AlertLatencyMs.ToString(Cfg.Inv));
+                sb.AppendLine("alertJitterMs=" + AlertJitterMs.ToString(Cfg.Inv));
+                sb.AppendLine("alertLossPct=" + AlertLossPct.ToString(Cfg.Inv));
+                sb.AppendLine();
+                sb.AppendLine("overviewOrder=" + OverviewOrder);
                 sb.AppendLine();
                 sb.AppendLine("webEnabled=" + B(WebEnabled));
                 sb.AppendLine();
@@ -143,6 +176,14 @@ namespace WtfNetWatch
             if (SiteCheckMinutes < 1) SiteCheckMinutes = 1;
             if (LogKeepDays < 0) LogKeepDays = 0;
             if (Sites == null) Sites = new List<string>();
+            if (NotifySeconds < 2) NotifySeconds = 2;
+            if (NotifySeconds > 60) NotifySeconds = 60;
+            if (AlertLatencyMs < 100) AlertLatencyMs = 100;
+            if (AlertJitterMs < 20) AlertJitterMs = 20;
+            if (AlertLossPct < 1) AlertLossPct = 1;
+            if (AlertLossPct > 100) AlertLossPct = 100;
+            if (string.IsNullOrWhiteSpace(NotifyCorner)) NotifyCorner = "br";
+            if (string.IsNullOrWhiteSpace(OverviewOrder)) OverviewOrder = "status,pulse,timeline,kpis,tiles,path";
         }
 
         // Настройки, влияющие на сбор, применяем в общую конфигурацию.

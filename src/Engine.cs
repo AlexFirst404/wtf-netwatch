@@ -89,6 +89,45 @@ namespace WtfNetWatch
         public static event Action Changed;
         public static void RaiseChanged() { var h = Changed; if (h != null) { try { h(); } catch { } } }
 
+        // ── Свои уведомления. Движок кладёт их в очередь, интерфейс забирает.
+        // Так ядро не зависит от того, чем именно их показывают.
+        public class Alert
+        {
+            public string Kind = "", Title = "", Body = "";
+            public int Sev;
+            public DateTime At = DateTime.Now;
+        }
+        public static readonly Queue<Alert> Pending = new Queue<Alert>();
+        static readonly Dictionary<string, DateTime> lastAlert = new Dictionary<string, DateTime>();
+
+        // Пауза между одинаковыми уведомлениями: без неё при затяжной проблеме
+        // экран за минуту забивается десятком одинаковых плашек.
+        public static void Raise(string kind, string title, string body, int sev, int cooldownSec = 120)
+        {
+            lock (Lock)
+            {
+                DateTime prev;
+                if (lastAlert.TryGetValue(kind, out prev) && (DateTime.Now - prev).TotalSeconds < cooldownSec) return;
+                lastAlert[kind] = DateTime.Now;
+                Pending.Enqueue(new Alert { Kind = kind, Title = title, Body = body, Sev = sev });
+                while (Pending.Count > 8) Pending.Dequeue();
+            }
+        }
+        public static Alert TakeAlert()
+        {
+            lock (Lock) return Pending.Count > 0 ? Pending.Dequeue() : null;
+        }
+
+        // Потери по пульсу за последнюю минуту — то, что реально ощущается.
+        public static double RecentLossPct(int seconds = 60)
+        {
+            int take = Math.Min(Pulse.Count, Math.Max(5, seconds / Math.Max(1, Cfg.PulseSeconds)));
+            if (take < 5) return 0;
+            int bad = 0;
+            for (int i = Pulse.Count - take; i < Pulse.Count; i++) if (!Pulse[i].Up) bad++;
+            return Math.Round(100.0 * bad / take, 1);
+        }
+
         // Разброс задержки пульса (джиттер) — по последним тактам.
         public static double? PulseJitter()
         {
@@ -296,6 +335,8 @@ namespace WtfNetWatch
                     }
                     Store.WritePulse(pulse);
 
+                    CheckThresholds(pulse);
+
                     bool needFull = false;
                     if (prevUp.HasValue && pulse.Up != prevUp.Value)
                     {
@@ -390,6 +431,29 @@ namespace WtfNetWatch
                 }
                 Store.RaiseChanged();
             }
+        }
+
+        // Постоянный контроль качества связи: не только «есть/нет», но и насколько
+        // она пригодна для работы. Пороги задаются в настройках.
+        static void CheckThresholds(PulseTick p)
+        {
+            var s = App.Cfg2;
+            if (!s.NotifyOnLatency) return;
+
+            if (p.Up && p.Ms.HasValue && p.Ms.Value >= s.AlertLatencyMs)
+                Store.Raise("latency", "Задержка выросла",
+                    "Отклик " + (int)p.Ms.Value + " мс при пороге " + s.AlertLatencyMs +
+                    " мс. Страницы и звонки будут ощутимо тормозить.", 2);
+
+            var j = Store.PulseJitter();
+            if (j.HasValue && j.Value >= s.AlertJitterMs)
+                Store.Raise("jitter", "Связь скачет",
+                    "Разброс отклика " + (int)j.Value + " мс. Для игр и звонков это хуже, чем ровный высокий пинг.", 1);
+
+            double loss = Store.RecentLossPct();
+            if (loss >= s.AlertLossPct)
+                Store.Raise("loss", "Потери пакетов",
+                    "За последнюю минуту связь пропадала " + loss + "% времени.", 2);
         }
 
         static PulseTick Pulse()

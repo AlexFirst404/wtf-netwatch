@@ -41,6 +41,7 @@
     <Compile Include="../src/Engine.cs" Link="Core/Engine.cs" />
     <Compile Include="../src/Settings.cs" Link="Core/Settings.cs" />
     <Compile Include="../src/Tools.cs" Link="Core/Tools.cs" />
+    <Compile Include="../src/Tools2.cs" Link="Core/Tools2.cs" />
     <Compile Include="../src/Web.cs" Link="Core/Web.cs" />
     <Compile Include="../src/Report.cs" Link="Core/Report.cs" />
   </ItemGroup>

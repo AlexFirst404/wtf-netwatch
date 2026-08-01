@@ -3,20 +3,18 @@
         xmlns:ui="clr-namespace:WtfNetWatch.Ui"
         x:Class="WtfNetWatch.Ui.MainWindow"
         Title="WTF NetWatch"
-        Width="1180" Height="760"
-        MinWidth="420" MinHeight="380"
+        Width="1180" Height="780"
+        MinWidth="380" MinHeight="360"
         WindowStartupLocation="CenterScreen">
 
   <!--
-    Адаптивность держится на классах narrow / mid, которые проставляются в
-    коде по фактической ширине окна, и на UniformGrid с пересчитываемыми
-    колонками. Медиазапросов в XAML нет, поэтому это самый честный способ.
+    Адаптивность: класс narrow/tiny ставится в коде по фактической ширине,
+    ширины карточек считаются под доступное место. Медиазапросов в XAML нет,
+    поэтому это самый прямой способ.
+    Нижний отступ у всех прокручиваемых страниц намеренно большой — иначе
+    последний блок упирается в край и до него не долистать.
   -->
   <Window.Styles>
-    <!-- узкое окно: навигация сжимается в полоску иконок -->
-    <Style Selector="Grid.narrow > Border#NavPanel">
-      <Setter Property="Width" Value="58"/>
-    </Style>
     <Style Selector="Grid.narrow TextBlock.navtext">
       <Setter Property="IsVisible" Value="False"/>
     </Style>
@@ -28,8 +26,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="Margin" Value="6,1"/>
     </Style>
-    <!-- на узком экране прячем второстепенные подписи -->
-    <Style Selector="Grid.narrow TextBlock.optional">
+    <Style Selector="Grid.tiny TextBlock.optional">
       <Setter Property="IsVisible" Value="False"/>
     </Style>
   </Window.Styles>
@@ -37,58 +34,21 @@
   <Grid x:Name="Root" ColumnDefinitions="Auto,*">
 
     <!-- ══════════ Навигация ══════════ -->
-    <!-- ширину задаём из кода: локальное значение в XAML перебило бы стиль -->
-    <Border x:Name="NavPanel" Grid.Column="0" Background="#0E1219"
-            BorderBrush="#1A202A" BorderThickness="0,0,1,0">
+    <Border x:Name="NavPanel" Grid.Column="0" Background="#0A0D12"
+            BorderBrush="#161C25" BorderThickness="0,0,1,0">
       <Grid RowDefinitions="Auto,*,Auto">
 
-        <StackPanel Grid.Row="0" Margin="0,18,0,14">
+        <StackPanel Grid.Row="0" Margin="0,18,0,12">
           <StackPanel x:Name="Brand" Margin="18,0,14,0" Spacing="1">
             <TextBlock Text="WTF NetWatch" FontSize="15.5" FontWeight="SemiBold" Foreground="#F4F7FA"/>
             <TextBlock Text="какого хуя ложится инет" FontSize="10.5" Foreground="#525C6B"/>
           </StackPanel>
         </StackPanel>
 
-        <StackPanel Grid.Row="1" Margin="0,4,0,0">
-          <Button x:Name="NavOverview"  Classes="nav" Click="OnNav" Tag="0">
-            <StackPanel Orientation="Horizontal" Spacing="11">
-              <TextBlock Text="◉" FontSize="14"/>
-              <TextBlock Classes="navtext" Text="Обзор"/>
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavCharts"    Classes="nav" Click="OnNav" Tag="1">
-            <StackPanel Orientation="Horizontal" Spacing="11">
-              <TextBlock Text="◫" FontSize="14"/>
-              <TextBlock Classes="navtext" Text="Графики"/>
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavIncidents" Classes="nav" Click="OnNav" Tag="2">
-            <StackPanel Orientation="Horizontal" Spacing="11">
-              <TextBlock Text="⚠" FontSize="14"/>
-              <TextBlock Classes="navtext" Text="Инциденты"/>
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavChecks"    Classes="nav" Click="OnNav" Tag="3">
-            <StackPanel Orientation="Horizontal" Spacing="11">
-              <TextBlock Text="◈" FontSize="14"/>
-              <TextBlock Classes="navtext" Text="Проверки"/>
-            </StackPanel>
-          </Button>
-          <Button x:Name="NavSettings"  Classes="nav" Click="OnNav" Tag="4">
-            <StackPanel Orientation="Horizontal" Spacing="11">
-              <TextBlock Text="⚙" FontSize="14"/>
-              <TextBlock Classes="navtext" Text="Настройки"/>
-            </StackPanel>
-          </Button>
-        </StackPanel>
+        <StackPanel x:Name="NavList" Grid.Row="1" Margin="0,4,0,0"/>
 
         <StackPanel Grid.Row="2" Margin="0,0,0,12">
-          <Button Classes="nav" Click="OnOpenWeb">
-            <StackPanel Orientation="Horizontal" Spacing="11">
-              <TextBlock Text="↗" FontSize="14"/>
-              <TextBlock Classes="navtext" Text="В браузере"/>
-            </StackPanel>
-          </Button>
+          <Button x:Name="NavWeb" Classes="nav" Click="OnOpenWeb"/>
           <TextBlock Classes="navtext faint" Margin="20,6,0,0" x:Name="VersionText"/>
         </StackPanel>
       </Grid>
@@ -98,67 +58,15 @@
     <Grid Grid.Column="1">
 
       <!-- ─────── Обзор ─────── -->
-      <ScrollViewer x:Name="PageOverview" Padding="22,20,22,26">
-        <StackPanel Spacing="14">
-
-          <!-- статус -->
-          <Border Classes="card" Padding="0" ClipToBounds="True">
-            <Grid ColumnDefinitions="5,*">
-              <Border x:Name="StatusStripe" Grid.Column="0" Background="#34D399"/>
-              <StackPanel Grid.Column="1" Margin="20,17,20,17" Spacing="6">
-                <TextBlock x:Name="StatusCode" Classes="label" Text="ЗАПУСК"/>
-                <TextBlock x:Name="StatusText" Classes="h1" Text="первый замер идёт…"/>
-                <TextBlock x:Name="StatusDetail" Classes="muted" IsVisible="False"/>
-                <Border x:Name="FixBox" Background="#10151C" CornerRadius="8" Padding="12,9"
-                        Margin="0,6,0,0" IsVisible="False">
-                  <TextBlock x:Name="StatusFix" Classes="faint"/>
-                </Border>
-              </StackPanel>
-            </Grid>
-          </Border>
-
-          <!-- пульс -->
-          <Border Classes="card">
-            <StackPanel Spacing="11">
-              <WrapPanel>
-                <TextBlock x:Name="PulseTitle" Classes="h2" Text="Пульс" Margin="0,0,12,0"/>
-                <TextBlock x:Name="PulseSub" Classes="muted" VerticalAlignment="Center"/>
-              </WrapPanel>
-              <ui:PulseBar x:Name="Pulse" Height="54"/>
-              <Grid ColumnDefinitions="*,*">
-                <TextBlock x:Name="PulseFrom" Grid.Column="0" Classes="faint"/>
-                <TextBlock Grid.Column="1" Classes="faint" Text="сейчас" HorizontalAlignment="Right"/>
-              </Grid>
-            </StackPanel>
-          </Border>
-
-          <!-- показатели -->
-          <!-- WrapPanel, а не UniformGrid в ItemsPanelTemplate: до панели внутри
-               шаблона не добраться по имени, и пересчитать колонки нельзя. -->
-          <WrapPanel x:Name="Kpis"/>
-
-          <!-- плитки по слоям -->
-          <WrapPanel x:Name="Tiles"/>
-
-          <!-- лента -->
-          <Border Classes="card">
-            <StackPanel Spacing="9">
-              <TextBlock Classes="label" Text="ЛЕНТА НАБЛЮДЕНИЯ"/>
-              <ui:TimelineBar x:Name="Timeline" Height="28"/>
-              <Grid ColumnDefinitions="*,*">
-                <TextBlock x:Name="TlFrom" Grid.Column="0" Classes="faint"/>
-                <TextBlock x:Name="TlTo" Grid.Column="1" Classes="faint" HorizontalAlignment="Right"/>
-              </Grid>
-            </StackPanel>
-          </Border>
-        </StackPanel>
+      <ScrollViewer x:Name="PageOverview" Padding="22,18,22,56">
+        <StackPanel x:Name="OverviewStack" Spacing="13"/>
       </ScrollViewer>
 
       <!-- ─────── Графики ─────── -->
-      <Grid x:Name="PageCharts" IsVisible="False" Margin="22,20,22,22" RowDefinitions="Auto,*">
-        <WrapPanel Grid.Row="0" Margin="0,0,0,14">
-          <TextBlock Text="Период" Classes="muted" VerticalAlignment="Center" Margin="0,0,10,0"/>
-          <ComboBox x:Name="RangeBox" Width="190" SelectedIndex="1" SelectionChanged="OnRange">
+      <Grid x:Name="PageCharts" IsVisible="False" Margin="22,18,22,18" RowDefinitions="Auto,*">
+        <WrapPanel Grid.Row="0" Margin="0,0,0,13">
+          <TextBlock Text="Период" Classes="muted" VerticalAlignment="Center" Margin="0,0,10,8"/>
+          <ComboBox x:Name="RangeBox" Width="190" SelectedIndex="1" SelectionChanged="OnRange" Margin="0,0,8,8">
             <ComboBoxItem>последние 5 минут</ComboBoxItem>
             <ComboBoxItem>последние 30 минут</ComboBoxItem>
             <ComboBoxItem>последние 2 часа</ComboBoxItem>
@@ -166,74 +74,139 @@
           </ComboBox>
         </WrapPanel>
         <ScrollViewer x:Name="ChartScroll" Grid.Row="1" VerticalScrollBarVisibility="Disabled">
-        <Grid x:Name="ChartHost">
-        <UniformGrid x:Name="ChartGrid" Columns="2" Rows="2">
-          <Border Classes="card" Margin="0,0,6,6">
-            <DockPanel><TextBlock DockPanel.Dock="Top" Classes="label" Text="ОТКЛИК, МС" Margin="0,0,0,8"/>
-              <ui:Chart x:Name="ChLatency"/></DockPanel>
-          </Border>
-          <Border Classes="card" Margin="6,0,0,6">
-            <DockPanel><TextBlock DockPanel.Dock="Top" Classes="label" Text="ПУЛЬС: ЗАДЕРЖКА TLS, МС" Margin="0,0,0,8"/>
-              <ui:Chart x:Name="ChPulse"/></DockPanel>
-          </Border>
-          <Border Classes="card" Margin="0,6,6,0">
-            <DockPanel><TextBlock DockPanel.Dock="Top" Classes="label" Text="НЕДОСТУПНОСТЬ И ПОТЕРИ, %" Margin="0,0,0,8"/>
-              <ui:Chart x:Name="ChLoss"/></DockPanel>
-          </Border>
-          <Border Classes="card" Margin="6,6,0,0">
-            <DockPanel><TextBlock DockPanel.Dock="Top" x:Name="ChExtraTitle" Classes="label" Text="СИГНАЛ WI-FI / СКОРОСТЬ" Margin="0,0,0,8"/>
-              <ui:Chart x:Name="ChExtra"/></DockPanel>
-          </Border>
-        </UniformGrid>
-        </Grid>
+          <Grid x:Name="ChartHost">
+            <UniformGrid x:Name="ChartGrid" Columns="2" Rows="2">
+              <Border Classes="card" Margin="0,0,6,6">
+                <DockPanel><TextBlock DockPanel.Dock="Top" Classes="label" Text="ОТКЛИК, МС" Margin="0,0,0,8"/>
+                  <ui:Chart x:Name="ChLatency"/></DockPanel>
+              </Border>
+              <Border Classes="card" Margin="6,0,0,6">
+                <DockPanel><TextBlock DockPanel.Dock="Top" Classes="label" Text="ПУЛЬС: ЗАДЕРЖКА TLS, МС" Margin="0,0,0,8"/>
+                  <ui:Chart x:Name="ChPulse"/></DockPanel>
+              </Border>
+              <Border Classes="card" Margin="0,6,6,0">
+                <DockPanel><TextBlock DockPanel.Dock="Top" Classes="label" Text="НЕДОСТУПНОСТЬ И ПОТЕРИ, %" Margin="0,0,0,8"/>
+                  <ui:Chart x:Name="ChLoss"/></DockPanel>
+              </Border>
+              <Border Classes="card" Margin="6,6,0,0">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                    <ContentControl x:Name="ChExtraIcon"/>
+                    <TextBlock x:Name="ChExtraTitle" Classes="label" Text="СОЕДИНЕНИЕ" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <ui:Chart x:Name="ChExtra"/>
+                </DockPanel>
+              </Border>
+            </UniformGrid>
+          </Grid>
         </ScrollViewer>
       </Grid>
 
       <!-- ─────── Инциденты ─────── -->
-      <Grid x:Name="PageIncidents" IsVisible="False" Margin="22,20,22,22" RowDefinitions="Auto,*">
+      <Grid x:Name="PageIncidents" IsVisible="False" Margin="22,18,22,18" RowDefinitions="Auto,*">
         <WrapPanel Grid.Row="0" Margin="0,0,0,12">
-          <TextBlock x:Name="IncSummary" Classes="muted" VerticalAlignment="Center" Margin="0,0,14,0"/>
-          <Button Content="Открыть снимки аварий" Click="OnOpenDiag"/>
+          <TextBlock x:Name="IncSummary" Classes="muted" VerticalAlignment="Center" Margin="0,0,14,8"/>
+          <Button x:Name="BtnDiagFolder" Click="OnOpenDiag" Margin="0,0,0,8"/>
         </WrapPanel>
         <Border Grid.Row="1" Classes="card" Padding="0" ClipToBounds="True">
-          <ScrollViewer>
+          <ScrollViewer Padding="0,0,0,20">
             <ItemsControl x:Name="IncList"/>
           </ScrollViewer>
         </Border>
       </Grid>
 
       <!-- ─────── Проверки ─────── -->
-      <ScrollViewer x:Name="PageChecks" IsVisible="False" Padding="22,20,22,26">
-        <StackPanel Spacing="14">
+      <ScrollViewer x:Name="PageChecks" IsVisible="False" Padding="22,18,22,56">
+        <StackPanel Spacing="13">
 
+          <!-- узлы -->
           <Border Classes="card">
-            <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Classes="label" Text="ДОСТУПНОСТЬ САЙТОВ" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Content="Проверить все" Click="OnCheckAll"/>
+            <StackPanel Spacing="11">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <ContentControl Grid.Column="0" x:Name="NodesIcon" Margin="0,0,9,0"/>
+                <TextBlock Grid.Column="1" Classes="label" Text="К ЧЕМУ ТЫ ПОДКЛЮЧЁН" VerticalAlignment="Center"/>
+                <Button Grid.Column="2" x:Name="BtnPathTrace" Content="Показать путь наружу" Click="OnPathTrace"/>
               </Grid>
-              <ItemsControl x:Name="SiteList"/>
+              <StackPanel x:Name="NodeList" Spacing="0"/>
             </StackPanel>
           </Border>
 
+          <!-- скорость -->
           <Border Classes="card">
             <StackPanel Spacing="12">
-              <TextBlock Classes="label" Text="ИНСТРУМЕНТЫ"/>
-              <!-- ItemWidth у WrapPanel здесь ставить нельзя: он обнуляет ширину
-                   элементов, и вся строка инструментов разваливается. -->
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <ContentControl Grid.Column="0" x:Name="SpeedIcon" Margin="0,0,9,0"/>
+                <TextBlock Grid.Column="1" Classes="label" Text="СКОРОСТЬ КАНАЛА" VerticalAlignment="Center"/>
+                <Button Grid.Column="2" x:Name="BtnSpeed" Content="Запустить замер" Classes="primary" Click="OnSpeed"/>
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*" x:Name="SpeedResultRow">
+                <StackPanel Grid.Column="0" Spacing="0" MinWidth="170">
+                  <TextBlock x:Name="SpeedBig" Text="—" FontSize="38" FontWeight="SemiBold" Foreground="#F4F7FA"/>
+                  <TextBlock Text="Мбит/с, скачивание" Classes="faint"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="7" VerticalAlignment="Center">
+                  <ProgressBar x:Name="SpeedProgress" Minimum="0" Maximum="1" Value="0"/>
+                  <ui:Chart x:Name="SpeedChart" Height="76"/>
+                </StackPanel>
+              </Grid>
+              <TextBlock x:Name="SpeedVerdict" Classes="muted" IsVisible="False"/>
+              <Grid x:Name="SpeedLatencyRow" ColumnDefinitions="*,*,*" IsVisible="False">
+                <StackPanel Grid.Column="0"><TextBlock Classes="label" Text="БЕЗ НАГРУЗКИ"/><TextBlock x:Name="SpeedIdle" Classes="value"/></StackPanel>
+                <StackPanel Grid.Column="1"><TextBlock Classes="label" Text="ПОД НАГРУЗКОЙ"/><TextBlock x:Name="SpeedLoaded" Classes="value"/></StackPanel>
+                <StackPanel Grid.Column="2"><TextBlock Classes="label" Text="РОСТ ЗАДЕРЖКИ"/><TextBlock x:Name="SpeedBloat" Classes="value"/></StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- стабильность -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <ContentControl Grid.Column="0" x:Name="StabIcon" Margin="0,0,9,0"/>
+                <TextBlock Grid.Column="1" Classes="label" Text="СТАБИЛЬНОСТЬ СВЯЗИ" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="2" x:Name="StabCount" Width="130" SelectedIndex="0" Margin="0,0,8,0">
+                  <ComboBoxItem>30 проб</ComboBoxItem>
+                  <ComboBoxItem>60 проб</ComboBoxItem>
+                  <ComboBoxItem>150 проб</ComboBoxItem>
+                </ComboBox>
+                <Button Grid.Column="3" x:Name="BtnStab" Content="Проверить" Click="OnStability"/>
+              </Grid>
+              <TextBlock x:Name="StabVerdict" Classes="h2" Text="не запускалась"/>
+              <TextBlock x:Name="StabAdvice" Classes="muted" IsVisible="False"/>
+              <ProgressBar x:Name="StabProgress" Minimum="0" Maximum="1" Value="0" IsVisible="False"/>
+              <ui:Chart x:Name="StabChart" Height="96"/>
+              <UniformGrid x:Name="StabStats" Columns="5"/>
+            </StackPanel>
+          </Border>
+
+          <!-- сайты -->
+          <Border Classes="card">
+            <StackPanel Spacing="11">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <ContentControl Grid.Column="0" x:Name="SitesIcon" Margin="0,0,9,0"/>
+                <TextBlock Grid.Column="1" Classes="label" Text="ДОСТУПНОСТЬ САЙТОВ" VerticalAlignment="Center"/>
+                <Button Grid.Column="2" Content="Проверить все" Click="OnCheckAll"/>
+              </Grid>
+              <StackPanel x:Name="SiteList" Spacing="0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- инструменты -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="label" Text="РАЗБОР ПО АДРЕСУ"/>
               <WrapPanel>
                 <TextBox x:Name="UrlBox" Width="290" Watermark="адрес сайта или IP" Margin="0,0,8,8"/>
-                <Button Content="Проверить сайт" Classes="accent" Click="OnCheckSite" Margin="0,0,8,8"/>
-                <Button Content="Трассировка" Click="OnTrace" Margin="0,0,8,8"/>
-                <Button Content="Замер скорости" Click="OnSpeed" Margin="0,0,8,8"/>
-                <Button Content="Собрать диагностику" Click="OnDiag" Margin="0,0,8,8"/>
+                <Button x:Name="BtnCheckSite" Content="Проверить сайт" Classes="primary" Click="OnCheckSite" Margin="0,0,8,8"/>
+                <Button x:Name="BtnTrace" Content="Трассировка" Click="OnTrace" Margin="0,0,8,8"/>
+                <Button x:Name="BtnDiag" Content="Собрать диагностику" Click="OnDiag" Margin="0,0,8,8"/>
               </WrapPanel>
               <TextBlock x:Name="ToolStatus" Foreground="#4C8DFF" FontSize="12" IsVisible="False"/>
-              <Border Background="#0E1219" CornerRadius="8" Padding="2" MinHeight="240">
-                <ScrollViewer HorizontalScrollBarVisibility="Auto">
-                  <SelectableTextBlock x:Name="ToolOut" Classes="mono" Padding="12"
+              <Border Background="#0A0D12" CornerRadius="10" BorderBrush="#161C25" BorderThickness="1" MinHeight="260">
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" Padding="0,0,0,8">
+                  <SelectableTextBlock x:Name="ToolOut" Classes="mono" Padding="14"
                                        Foreground="#C3CBD5" TextWrapping="NoWrap"
-                                       Text="Здесь появится результат.&#10;&#10;«Проверить сайт» разложит загрузку на этапы: имя → соединение → TLS → ответ,&#10;и покажет, что именно тормозит или падает."/>
+                                       Text="Здесь появится результат.&#10;&#10;«Проверить сайт» разложит загрузку на этапы и покажет сертификат,&#10;редиректы и все адреса, на которые указывает имя.&#10;«Трассировка» покажет каждый узел на пути и кто он такой."/>
                 </ScrollViewer>
               </Border>
             </StackPanel>
@@ -242,13 +215,13 @@
       </ScrollViewer>
 
       <!-- ─────── Настройки ─────── -->
-      <ScrollViewer x:Name="PageSettings" IsVisible="False" Padding="22,20,22,26">
-        <StackPanel Spacing="14" MaxWidth="720" HorizontalAlignment="Left">
+      <ScrollViewer x:Name="PageSettings" IsVisible="False" Padding="22,18,22,64">
+        <StackPanel Spacing="13" MaxWidth="760" HorizontalAlignment="Left">
 
           <Border Classes="card">
             <StackPanel Spacing="14">
               <TextBlock Classes="label" Text="ЗАПУСК И ОКНО"/>
-              <Grid ColumnDefinitions="*,Auto" x:Name="RowAutostart">
+              <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="2">
                   <TextBlock Text="Запускать при входе в Windows"/>
                   <TextBlock Classes="faint" Text="Программа поднимется сама и свернётся в трей."/>
@@ -272,13 +245,72 @@
           <Border Classes="card">
             <StackPanel Spacing="14">
               <TextBlock Classes="label" Text="УВЕДОМЛЕНИЯ"/>
+              <TextBlock Classes="faint" Text="Плашки рисует сама программа, а не Windows — поэтому они не теряются в центре уведомлений и выглядят как остальной интерфейс."/>
               <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="Показывать при обрыве" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="0" Text="Когда связь пропала" VerticalAlignment="Center"/>
                 <ToggleSwitch Grid.Column="1" x:Name="SwNotifyOut"/>
               </Grid>
               <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="Показывать, когда связь вернулась" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="0" Text="Когда связь вернулась" VerticalAlignment="Center"/>
                 <ToggleSwitch Grid.Column="1" x:Name="SwNotifyRec"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="Когда задержка или потери выше порога"/>
+                  <TextBlock Classes="faint" Text="Пороги — ниже. Одинаковые уведомления не повторяются чаще раза в 2 минуты."/>
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" x:Name="SwNotifyLat"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Когда сменился диагноз" VerticalAlignment="Center"/>
+                <ToggleSwitch Grid.Column="1" x:Name="SwNotifyVerdict"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Когда сайт из списка недоступен" VerticalAlignment="Center"/>
+                <ToggleSwitch Grid.Column="1" x:Name="SwNotifySite"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Звук при обрыве" VerticalAlignment="Center"/>
+                <ToggleSwitch Grid.Column="1" x:Name="SwSound"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Держать на экране, секунд" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumNotifySec" Width="130" Minimum="2" Maximum="60" Increment="1"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Угол экрана" VerticalAlignment="Center"/>
+                <ComboBox Grid.Column="1" x:Name="CbCorner" Width="180">
+                  <ComboBoxItem>снизу справа</ComboBoxItem>
+                  <ComboBoxItem>снизу слева</ComboBoxItem>
+                  <ComboBoxItem>сверху справа</ComboBoxItem>
+                  <ComboBoxItem>сверху слева</ComboBoxItem>
+                </ComboBox>
+              </Grid>
+              <Button Content="Показать пример" Click="OnTestToast" HorizontalAlignment="Left"/>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <TextBlock Classes="label" Text="ПОРОГИ ТРЕВОГИ"/>
+              <TextBlock Classes="faint" Text="Связь может «работать» и при этом быть непригодной. Эти пороги ловят именно такие случаи."/>
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="Задержка выше, мс"/>
+                  <TextBlock Classes="faint" Text="Отклик больше этого — уже мешает работать."/>
+                </StackPanel>
+                <NumericUpDown Grid.Column="1" x:Name="NumAlertLat" Width="150" Minimum="100" Maximum="30000" Increment="100"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <TextBlock Text="Разброс отклика выше, мс"/>
+                  <TextBlock Classes="faint" Text="Для игр и звонков скачки хуже, чем ровный высокий пинг."/>
+                </StackPanel>
+                <NumericUpDown Grid.Column="1" x:Name="NumAlertJit" Width="150" Minimum="20" Maximum="5000" Increment="50"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Потери за минуту выше, %" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumAlertLoss" Width="150" Minimum="1" Maximum="100" Increment="5"/>
               </Grid>
             </StackPanel>
           </Border>
@@ -289,11 +321,11 @@
               <TextBlock Classes="faint" Text="Пульс — быстрая проверка «жив ли интернет». Полный набор проб выносит вердикт, кто виноват; он же запускается сразу, как только пульс меняется."/>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Пульс, раз в N секунд" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="NumPulse" Width="120" Minimum="1" Maximum="60" Increment="1"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumPulse" Width="130" Minimum="1" Maximum="60" Increment="1"/>
               </Grid>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Полный набор проб, раз в N секунд" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="NumFull" Width="120" Minimum="5" Maximum="600" Increment="5"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumFull" Width="130" Minimum="5" Maximum="600" Increment="5"/>
               </Grid>
             </StackPanel>
           </Border>
@@ -310,7 +342,7 @@
               </Grid>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Порт" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="NumPort" Width="140" Minimum="1024" Maximum="65500" Increment="1"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumPort" Width="150" Minimum="1024" Maximum="65500" Increment="1"/>
               </Grid>
             </StackPanel>
           </Border>
@@ -324,10 +356,10 @@
               </Grid>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Как часто, минут" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="NumSiteMin" Width="120" Minimum="1" Maximum="1440" Increment="1"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumSiteMin" Width="130" Minimum="1" Maximum="1440" Increment="1"/>
               </Grid>
               <TextBlock Classes="faint" Text="Список — по одному адресу в строке:"/>
-              <TextBox x:Name="SitesBox" AcceptsReturn="True" Height="96" TextWrapping="NoWrap"/>
+              <TextBox x:Name="SitesBox" AcceptsReturn="True" Height="100" TextWrapping="NoWrap"/>
             </StackPanel>
           </Border>
 
@@ -337,24 +369,27 @@
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="2">
                   <TextBlock Text="Периодически мерить скорость"/>
-                  <TextBlock Classes="faint" Text="Качает ~4 МБ за замер. По умолчанию выключено."/>
+                  <TextBlock Classes="faint" Text="Качает несколько мегабайт за замер. По умолчанию выключено."/>
                 </StackPanel>
                 <ToggleSwitch Grid.Column="1" x:Name="SwSpeed"/>
               </Grid>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Как часто, минут" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="NumSpeedMin" Width="120" Minimum="5" Maximum="1440" Increment="5"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumSpeedMin" Width="130" Minimum="5" Maximum="1440" Increment="5"/>
               </Grid>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Хранить логи, дней (0 — вечно)" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="NumKeep" Width="120" Minimum="0" Maximum="365" Increment="1"/>
+                <NumericUpDown Grid.Column="1" x:Name="NumKeep" Width="130" Minimum="0" Maximum="365" Increment="1"/>
               </Grid>
-              <Button Content="Открыть папку с логами" Click="OnOpenLogs" HorizontalAlignment="Left"/>
+              <WrapPanel>
+                <Button x:Name="BtnLogsFolder" Click="OnOpenLogs" Margin="0,0,8,0"/>
+                <Button Content="Сбросить порядок блоков" Click="OnResetOrder"/>
+              </WrapPanel>
             </StackPanel>
           </Border>
 
           <WrapPanel>
-            <Button Content="Сохранить настройки" Classes="accent" Click="OnSave" Margin="0,0,12,0"/>
+            <Button Content="Сохранить настройки" Classes="primary" Click="OnSave" Margin="0,0,12,0"/>
             <TextBlock x:Name="SaveHint" Foreground="#34D399" VerticalAlignment="Center" FontSize="12.5"/>
           </WrapPanel>
         </StackPanel>
