@@ -573,7 +573,7 @@ namespace WtfNetWatch.Ui
                     !string.IsNullOrWhiteSpace(last.VerdictText) ? last.VerdictText : Verdicts.Text(last.Verdict);
                 statusText.Foreground = new SolidColorBrush(sev == 0 ? Palette.Text : Palette.Sev(sev));
                 statusDetail.Text = awaitingDiagnosis ? "Обрыв обнаружен пульсом. Причина уточняется; полный замер выше относится к предыдущему состоянию." :
-                    last.Sev == 0 ? $"Успешных HTTPS-проверок: {last.HttpsOkN}/{last.HttpsProbed}. Подробности измерений — при наведении." : DiagnosticDetail(last);
+                    last.Sev == 0 ? $"Успешных прямых HTTPS-проб: {last.HttpsOkN}/{last.HttpsProbed}. Подробности измерений — при наведении." : DiagnosticDetail(last);
                 ToolTip.SetTip(statusDetail, DiagnosticDetail(last));
                 statusDetail.IsVisible = !string.IsNullOrEmpty(statusDetail.Text);
                 string fix = (last.Sev > 0 || last.Verdict == "PROXY_REQUIRED") && !awaitingDiagnosis

@@ -406,7 +406,9 @@ unsafe fn reg_string(name: &str) -> String {
     registry(name, windows_sys::Win32::System::Registry::RRF_RT_REG_SZ)
         .map(|b| {
             String::from_utf16_lossy(
-                &b.chunks_exact(2)
+                &b.as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|s| u16::from_le_bytes([s[0], s[1]]))
                     .take_while(|x| *x != 0)
                     .collect::<Vec<_>>(),
