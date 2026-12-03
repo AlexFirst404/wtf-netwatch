@@ -1,0 +1,31 @@
+name: Windows native application
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Rust format and tests
+        run: |
+          cargo fmt --manifest-path rust-core/Cargo.toml -- --check
+          cargo test --locked --manifest-path rust-core/Cargo.toml
+          cargo clippy --locked --manifest-path rust-core/Cargo.toml --all-targets -- -D warnings
+      - name: Build native engine
+        run: cargo build --locked --release --manifest-path rust-core/Cargo.toml
+      - name: Local socket and C ABI regression tests
+        run: python tests/core_smoke.py
+      - name: Publish standalone desktop application
+        run: dotnet publish avalonia/WtfNetWatch.csproj -c Release -r win-x64 --self-contained true -p:SkipRustBuild=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WTF-NetWatch-win-x64
+          path: dist/WTF-NetWatch.exe

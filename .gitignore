@@ -18,3 +18,7 @@ dist/
 avalonia/bin/
 avalonia/obj/
 avalonia/publish/
+rust-core/target/
+*.jsonl
+*.dmp
+__pycache__/

@@ -48,7 +48,6 @@
         <StackPanel x:Name="NavList" Grid.Row="1" Margin="0,4,0,0"/>
 
         <StackPanel Grid.Row="2" Margin="0,0,0,12">
-          <Button x:Name="NavWeb" Classes="nav" Click="OnOpenWeb"/>
           <TextBlock Classes="navtext faint" Margin="20,6,0,0" x:Name="VersionText"/>
         </StackPanel>
       </Grid>
@@ -172,7 +171,7 @@
                   <ComboBoxItem>60 проб</ComboBoxItem>
                   <ComboBoxItem>150 проб</ComboBoxItem>
                 </ComboBox>
-                <Button Grid.Column="3" x:Name="BtnStab" Content="Проверить" Click="OnStability"/>
+                <Button Grid.Column="3" x:Name="BtnStab" Content="Проверить" Click="OnStability" ToolTip.Tip="Использует адрес из поля «Разбор по адресу»; если поле пустое — 1.1.1.1. Повторное нажатие отменяет тест."/>
               </Grid>
               <TextBlock x:Name="StabVerdict" Classes="h2" Text="не запускалась"/>
               <TextBlock x:Name="StabAdvice" Classes="muted" IsVisible="False"/>
@@ -188,7 +187,7 @@
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <ContentControl Grid.Column="0" x:Name="SitesIcon" Margin="0,0,9,0"/>
                 <TextBlock Grid.Column="1" Classes="label" Text="ДОСТУПНОСТЬ САЙТОВ" VerticalAlignment="Center"/>
-                <Button Grid.Column="2" Content="Проверить все" Click="OnCheckAll"/>
+                <Button Grid.Column="2" x:Name="BtnCheckAll" Content="Проверить все" Click="OnCheckAll"/>
               </Grid>
               <StackPanel x:Name="SiteList" Spacing="0"/>
             </StackPanel>
@@ -199,8 +198,9 @@
             <StackPanel Spacing="12">
               <TextBlock Classes="label" Text="РАЗБОР ПО АДРЕСУ"/>
               <WrapPanel>
-                <TextBox x:Name="UrlBox" Width="290" Watermark="адрес сайта или IP" Margin="0,0,8,8"/>
+                <TextBox x:Name="UrlBox" Width="290" Watermark="сайт или IP для проверки и пинга" Margin="0,0,8,8" ToolTip.Tip="Адрес для сайта, Ping, трассировки и теста стабильности. Для стабильности пустое поле означает 1.1.1.1."/>
                 <Button x:Name="BtnCheckSite" Content="Проверить сайт" Classes="primary" Click="OnCheckSite" Margin="0,0,8,8"/>
+                <Button x:Name="BtnPing" Content="Ping" Click="OnPing" Margin="0,0,8,8"/>
                 <Button x:Name="BtnTrace" Content="Трассировка" Click="OnTrace" Margin="0,0,8,8"/>
                 <Button x:Name="BtnDiag" Content="Собрать диагностику" Click="OnDiag" Margin="0,0,8,8"/>
               </WrapPanel>
@@ -209,7 +209,7 @@
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" Padding="0,0,0,8">
                   <SelectableTextBlock x:Name="ToolOut" Classes="mono" Padding="14"
                                        Foreground="#C3CBD5" TextWrapping="NoWrap"
-                                       Text="Здесь появится результат.&#10;&#10;«Проверить сайт» разложит загрузку на этапы и покажет сертификат,&#10;редиректы и все адреса, на которые указывает имя.&#10;«Трассировка» покажет каждый узел на пути и кто он такой."/>
+                                       Text="Здесь появится результат.&#10;&#10;«Проверить сайт» покажет этапы запроса, TLS и переадресации.&#10;Ping выполнит 10 ICMP-проб. Трассировка проверит путь до цели.&#10;Этот же адрес используется тестом стабильности; пустое поле — 1.1.1.1.&#10;Активная кнопка превращается в «Отмена»."/>
                 </ScrollViewer>
               </Border>
             </StackPanel>
@@ -329,23 +329,6 @@
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Полный набор проб, раз в N секунд" VerticalAlignment="Center"/>
                 <NumericUpDown Grid.Column="1" x:Name="NumFull" Width="130" Minimum="5" Maximum="600" Increment="5"/>
-              </Grid>
-            </StackPanel>
-          </Border>
-
-          <Border Classes="card">
-            <StackPanel Spacing="14">
-              <TextBlock Classes="label" Text="ВЕБ-ПАНЕЛЬ"/>
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0" Spacing="2">
-                  <TextBlock Text="Локальная веб-панель"/>
-                  <TextBlock Classes="faint" Text="Смотреть можно и с телефона в той же сети."/>
-                </StackPanel>
-                <ToggleSwitch Grid.Column="1" x:Name="SwWeb"/>
-              </Grid>
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Grid.Column="0" Text="Порт" VerticalAlignment="Center"/>
-                <NumericUpDown Grid.Column="1" x:Name="NumPort" Width="150" Minimum="1024" Maximum="65500" Increment="1"/>
               </Grid>
             </StackPanel>
           </Border>

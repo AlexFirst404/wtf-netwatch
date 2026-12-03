@@ -1,4 +1,4 @@
-﻿// Полный отчёт: страница /report в веб-панели. Собирается из накопленных данных.
+﻿// Экспортируемый отчёт из накопленных данных; локальный веб-сервер не нужен.
 
 using System;
 using System.Collections.Generic;
@@ -10,6 +10,14 @@ namespace WtfNetWatch
 {
     static class Report
     {
+        // Сон, остановка сбора и большие задержки не считаются успехом или аварией.
+        internal static int SampleSeconds(IReadOnlyList<Sample> rows, int index)
+        {
+            if (index < 0 || index + 1 >= rows.Count || rows[index].Verdict == "GAP") return 0;
+            double seconds = (rows[index + 1].Ts - rows[index].Ts).TotalSeconds;
+            return seconds > 0 && seconds <= Cfg.FullSeconds * 3 + 5 ? (int)Math.Round(seconds) : 0;
+        }
+
         static string Dur(int sec)
         {
             if (sec < 60) return sec + " c";
@@ -61,14 +69,17 @@ footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#4851
                     return sb.ToString();
                 }
 
-                int step = Cfg.FullSeconds;
-                int okN = 0, badSec = 0;
+                int okSec = 0, badSec = 0, observedSec = 0;
                 var byVerdict = new Dictionary<string, int>();
                 var byCul = new Dictionary<string, int>();
-                foreach (var r in rows)
+                for (int index = 0; index < rows.Count; index++)
                 {
-                    if (r.Sev == 0) { okN++; continue; }
+                    var r = rows[index];
                     if (r.Verdict == "GAP") continue;
+                    int step = SampleSeconds(rows, index);
+                    if (step == 0) continue;
+                    observedSec += step;
+                    if (r.Sev == 0) { okSec += step; continue; }
                     badSec += step;
                     int v; byVerdict.TryGetValue(r.Verdict, out v); byVerdict[r.Verdict] = v + step;
                     string c = Verdicts.Culprit(r.Verdict);
@@ -81,38 +92,43 @@ footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#4851
 
                 var incs = new List<Incident>(Store.Incidents);
                 if (Store.Current != null) incs.Add(Store.Current);
-                int longest = 0; foreach (var i in incs) if (i.Seconds > longest) longest = i.Seconds;
-                int pt = Store.PulseTicks, pd = Store.PulseDownTicks;
+                int longest = 0;
+                foreach (var i in incs)
+                    longest = Math.Max(longest, i.Open ? Math.Max(0, (int)(DateTime.Now - i.Start).TotalSeconds) : i.Seconds);
+                double observed = Store.ObservedSeconds, down = Store.PulseDownSeconds;
 
                 sb.Append("<div class='kpis'>");
-                sb.Append("<div class='kpi'><div class='k'>Время в норме</div><div class='v'>" + Math.Round(100.0 * okN / rows.Count, 2).ToString("0.##", Cfg.Inv) + " %</div></div>");
+                sb.Append("<div class='kpi'><div class='k'>Время в норме</div><div class='v'>" + (observedSec > 0 ? Math.Round(100.0 * okSec / observedSec, 2).ToString("0.##", Cfg.Inv) : "—") + " %</div></div>");
                 sb.Append("<div class='kpi'><div class='k'>Инцидентов</div><div class='v'>" + incs.Count + "</div></div>");
                 sb.Append("<div class='kpi'><div class='k'>Суммарно проблем</div><div class='v' style='font-size:18px'>" + Dur(badSec) + "</div></div>");
-                sb.Append("<div class='kpi'><div class='k'>Самый долгий обрыв</div><div class='v' style='font-size:18px'>" + (longest > 0 ? Dur(longest) : "—") + "</div></div>");
+                sb.Append("<div class='kpi'><div class='k'>Самый долгий инцидент</div><div class='v' style='font-size:18px'>" + (longest > 0 ? Dur(longest) : "—") + "</div></div>");
                 sb.Append("<div class='kpi'><div class='k'>Связь по пульсу</div><div class='v' style='font-size:18px'>" +
-                    (pt > 0 ? Math.Round(100.0 * (pt - pd) / pt, 2).ToString("0.##", Cfg.Inv) : "—") + " %</div></div>");
-                sb.Append("<div class='kpi'><div class='k'>Без связи, всего</div><div class='v' style='font-size:18px'>" + Dur(pd * Cfg.PulseSeconds) + "</div></div>");
+                    (observed > 0 ? Math.Round(100.0 * Math.Max(0, observed - down) / observed, 2).ToString("0.##", Cfg.Inv) : "—") + " %</div></div>");
+                sb.Append("<div class='kpi'><div class='k'>Без связи, всего</div><div class='v' style='font-size:18px'>" + Dur((int)down) + "</div></div>");
                 sb.Append("</div>");
 
                 var culSorted = byCul.OrderByDescending(k => k.Value).ToList();
                 string top = culSorted.Count > 0 ? culSorted[0].Key : "";
+                bool hasProblems = rows.Any(r => r.Sev > 0 && r.Verdict != "GAP");
                 string concl;
                 if (badSec <= 0 || top == "")
-                    concl = "За период наблюдения сеть вела себя ровно. Если обрывы всё-таки случаются, оставь программу работать дольше — она поймает момент и разложит вину.";
+                    concl = hasProblems
+                        ? "Есть проблемные замеры, но пока недостаточно наблюдаемого времени для распределения длительности. Сон компьютера и пропуски сбора исключены."
+                        : "В доступных полных замерах проблем не зафиксировано. Это не исключает короткие сбои между проверками. Сон компьютера и пропуски сбора исключены из наблюдаемого времени.";
                 else
                 {
                     int share = (int)Math.Round(100.0 * culSorted[0].Value / badSec);
-                    concl = "Из " + Dur(badSec) + " суммарного времени проблем " + share + "% приходится на «" + top + "». Это и есть основной подозреваемый.";
+                    concl = "Из " + Dur(badSec) + " наблюдаемого времени проблем " + share + "% связано с диагностической группой «" + top + "». Это направление проверки, а не доказанный виновник. Пропуски наблюдения исключены.";
                     if (culSorted.Count > 1)
                         concl += " Остальное: " + string.Join("; ", culSorted.Skip(1).Select(k => k.Key + " — " + Dur(k.Value)).ToArray()) + ".";
                 }
                 sb.Append("<div class='hero' style='border-left-color:" + (top != "" ? Verdicts.CulpritColor(top) : "#22c55e") + "'>");
-                sb.Append("<div class='t'>Главный подозреваемый</div><div class='m'>" + U.Html(top != "" ? top : "Проблем не зафиксировано") + "</div>");
+                sb.Append("<div class='t'>Основное направление проверки</div><div class='m'>" + U.Html(top != "" ? top : hasProblems ? "Недостаточно данных о длительности" : "Проблем не зафиксировано") + "</div>");
                 sb.Append("<div class='d'>" + U.Html(concl) + "</div></div>");
 
                 if (culSorted.Count > 0)
                 {
-                    sb.Append("<h2>Кто виноват и сколько времени</h2><div class='tbl'><table><tr><th style='width:32%'>Виновник</th><th style='width:16%'>Время</th><th style='width:10%'>Доля</th><th></th></tr>");
+                    sb.Append("<h2>Группы проблем и наблюдаемое время</h2><div class='tbl'><table><tr><th style='width:32%'>Группа проверки</th><th style='width:16%'>Время</th><th style='width:10%'>Доля</th><th></th></tr>");
                     foreach (var kv in culSorted)
                     {
                         double pc = Math.Round(100.0 * kv.Value / badSec, 1);
@@ -166,15 +182,15 @@ footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#4851
                 sb.Append("<h2>Факты о подключении</h2><div class='tbl'><table>");
                 sb.Append("<tr><td style='width:32%'>Интерфейс</td><td><code>" + U.Html(last.Iface) + "</code> (" + U.Html(last.IfaceType) + "), IP <code>" + U.Html(last.LocalIp) + "</code></td></tr>");
                 sb.Append("<tr><td>Роутер</td><td><code>" + U.Html(last.GwIp) + "</code> — проверялся через " + U.Html(last.GwSrc) + "</td></tr>");
-                sb.Append("<tr><td>Первый узел провайдера</td><td>" + (last.Hop2Ip != "" ? "<code>" + U.Html(last.Hop2Ip) + "</code>" : "<span class='muted'>не виден (трафик уходит в туннель)</span>") + "</td></tr>");
+                sb.Append("<tr><td>Первый отвечающий узел за роутером</td><td>" + (last.Hop2Ip != "" ? "<code>" + U.Html(last.Hop2Ip) + "</code>" : "<span class='muted'>ответ не получен; возможна фильтрация или туннель</span>") + "</td></tr>");
                 sb.Append("<tr><td>Туннель</td><td>" + (last.VpnTunnel
                     ? "трафик идёт через <code>" + U.Html(last.ExitIf) + "</code>, адаптеры: <code>" + U.Html(last.VpnName) + "</code>"
                     : (last.VpnActive ? "адаптеры есть, но трафик идёт напрямую через <code>" + U.Html(last.ExitIf) + "</code>" : "<span class='muted'>не обнаружен</span>")) + "</td></tr>");
-                if (last.EpIp != "") sb.Append("<tr><td>Сервер VPN</td><td><code>" + U.Html(last.EpIp) + "</code> <span class='muted'>— доступен мимо туннеля, по нему и отличаем «упал провайдер» от «упал VPN»</span></td></tr>");
+                if (last.EpIp != "") sb.Append("<tr><td>Узел VPN</td><td><code>" + U.Html(last.EpIp) + "</code> <span class='muted'>— контрольный адрес; его доступность не гарантирует работу VPN или всех маршрутов</span></td></tr>");
                 if (last.EgressIp != "") sb.Append("<tr><td>Внешний IP</td><td><code>" + U.Html(last.EgressIp) + "</code> " + (last.Colo != "" ? "· точка входа " + U.Html(last.Colo) : "") + "</td></tr>");
                 sb.Append("<tr><td>Пинг (ICMP)</td><td>" + (last.IcmpTrusted ? "правдоподобен, использовался как метрика качества"
-                    : "<span class='muted'>не использовался: на ICMP отвечал туннель, а не интернет</span>") + "</td></tr>");
-                if (last.Mtu > 0) sb.Append("<tr><td>MTU пути</td><td>" + last.Mtu + (last.Mtu < 1400 ? " <span class='muted'>— маловат, вероятны залипания HTTPS</span>" : "") + "</td></tr>");
+                    : "<span class='muted'>не использовался для общего вывода: ICMP может фильтроваться или обрабатываться туннелем</span>") + "</td></tr>");
+                if (last.Mtu > 0) sb.Append("<tr><td>MTU пути</td><td>" + last.Mtu + (last.Mtu < 1400 ? " <span class='muted'>— снижен; сам по себе не доказывает причину сбоя HTTPS</span>" : "") + "</td></tr>");
                 if (Store.Speed.Count > 0)
                 {
                     var sp = Store.Speed.Select(x => x.Value).ToList();
@@ -186,7 +202,7 @@ footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#4851
 
                 sb.Append("<footer>Сформировано " + DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", Cfg.Inv) +
                           " · WTF NetWatch " + App.Version +
-                          "<br>Снимки состояния в момент аварий лежат в папке <code>logs\\diag</code> — именно их показывай техподдержке.</footer>");
+                          "<br>Результаты отдельных проб и переходы состояния записаны в <code>logs/netwatch-core-*.jsonl</code>; ручные экспорты — в <code>logs/diag</code>.</footer>");
                 sb.Append("</div></body></html>");
             }
             return sb.ToString();

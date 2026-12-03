@@ -1,0 +1,600 @@
+use serde::{Deserialize, Serialize};
+use std::{
+    net::{IpAddr, SocketAddr, SocketAddrV6, ToSocketAddrs},
+    process::Stdio,
+    sync::{
+        atomic::{AtomicU16, Ordering},
+        Arc, OnceLock,
+    },
+    time::{Duration, Instant},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpStream, UdpSocket},
+    time::timeout,
+};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct ProbeResult {
+    pub target: String,
+    pub method: String,
+    pub ok: bool,
+    pub reachable: bool,
+    pub ms: Option<f64>,
+    pub elapsed_ms: f64,
+    pub status: Option<u16>,
+    pub error: String,
+    pub category: String,
+    pub addresses: Vec<String>,
+    #[serde(skip)]
+    pub body: String,
+}
+async fn bounded_addresses(host: String, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    static SLOTS: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+    let permit = SLOTS
+        .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(2)))
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(std::io::Error::other)?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        (host.as_str(), port)
+            .to_socket_addrs()
+            .map(|list| list.collect())
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+#[derive(Debug)]
+struct BoundedDns;
+impl reqwest::dns::Resolve for BoundedDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let values = bounded_addresses(host, 0).await?;
+            Ok(Box::new(values.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+pub fn validate_url(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > 2048 {
+        return Err("Введите HTTP/HTTPS-адрес".into());
+    }
+    let text = if raw.contains("://") {
+        raw.to_owned()
+    } else {
+        format!("https://{raw}")
+    };
+    let u = url::Url::parse(&text).map_err(|_| "Некорректный адрес")?;
+    if !matches!(u.scheme(), "http" | "https")
+        || u.host_str().is_none()
+        || !u.username().is_empty()
+        || u.password().is_some()
+    {
+        return Err("Нужен HTTP/HTTPS-адрес без логина и пароля".into());
+    }
+    Ok(u.into())
+}
+pub fn validate_host(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    if raw.contains("://") {
+        let u = url::Url::parse(&validate_url(raw)?).map_err(|e| e.to_string())?;
+        return Ok(u
+            .host_str()
+            .unwrap_or_default()
+            .trim_matches(['[', ']'])
+            .into());
+    }
+    let raw = raw.trim_matches(['[', ']']);
+    if raw.is_empty()
+        || raw.len() > 253
+        || raw.starts_with('-')
+        || !raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-_:%".contains(c))
+    {
+        return Err("Введите имя узла или IP без параметров команды".into());
+    }
+    Ok(raw.into())
+}
+pub fn redact_url(text: &str) -> String {
+    if let Ok(mut u) = url::Url::parse(text) {
+        if u.host_str().is_some() {
+            let _ = u.set_username("");
+            let _ = u.set_password(None);
+            u.set_query(None);
+            u.set_fragment(None);
+            return u.into();
+        }
+    }
+    text.into()
+}
+fn client(proxy: Option<&str>, follow: bool) -> Result<reqwest::Client, String> {
+    fn make(proxy: Option<&str>, follow: bool) -> Result<reqwest::Client, String> {
+        let mut b = reqwest::Client::builder()
+            .no_proxy()
+            .dns_resolver(Arc::new(BoundedDns))
+            .https_only(true)
+            .http1_only()
+            .pool_max_idle_per_host(0)
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(7))
+            .user_agent(concat!("WTF-NetWatch/", env!("CARGO_PKG_VERSION")))
+            .redirect(if follow {
+                reqwest::redirect::Policy::limited(4)
+            } else {
+                reqwest::redirect::Policy::none()
+            });
+        if let Some(p) = proxy {
+            b = b.proxy(reqwest::Proxy::all(p).map_err(|_| "Некорректный прокси")?);
+        }
+        b.build().map_err(|e| e.to_string())
+    }
+    static DIRECT: OnceLock<reqwest::Client> = OnceLock::new();
+    static FOLLOW: OnceLock<reqwest::Client> = OnceLock::new();
+    if proxy.is_some() {
+        return make(proxy, follow);
+    }
+    let slot = if follow { &FOLLOW } else { &DIRECT };
+    if let Some(c) = slot.get() {
+        return Ok(c.clone());
+    }
+    let c = make(None, follow)?;
+    let _ = slot.set(c.clone());
+    Ok(c)
+}
+pub async fn https(
+    url: &str,
+    timeout_ms: u64,
+    proxy: Option<&str>,
+    follow_redirects: bool,
+) -> ProbeResult {
+    let start = Instant::now();
+    let mut p = ProbeResult {
+        target: redact_url(url),
+        method: if proxy.is_some() {
+            "HTTPS_PROXY"
+        } else {
+            "HTTPS_DIRECT"
+        }
+        .into(),
+        ..Default::default()
+    };
+    let result = async {
+        let c = client(proxy, follow_redirects)?;
+        let mut response = c
+            .get(url)
+            .timeout(Duration::from_millis(timeout_ms))
+            .send()
+            .await
+            .map_err(|e| {
+                use std::error::Error;
+                let mut all = e.to_string();
+                let mut cause = e.source();
+                while let Some(err) = cause {
+                    all.push_str(": ");
+                    all.push_str(&err.to_string());
+                    cause = err.source();
+                }
+                all
+            })?;
+        p.status = Some(response.status().as_u16());
+        p.reachable = true;
+        p.ok = p.status != Some(407);
+        p.ms = Some(start.elapsed().as_secs_f64() * 1000.);
+        if !p.ok {
+            p.category = "proxy_auth".into();
+            p.error = "Прокси требует авторизацию (HTTP 407)".into();
+        }
+        if url.contains("/cdn-cgi/trace") {
+            if let Ok(Some(chunk)) = response.chunk().await {
+                p.body = String::from_utf8_lossy(&chunk[..chunk.len().min(4096)]).into_owned();
+            }
+        }
+        Ok::<(), String>(())
+    };
+    match timeout(Duration::from_millis(timeout_ms), result).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            p.category = error_category(&e).into();
+            p.error = redact_error(&e);
+        }
+        Err(_) => {
+            p.category = "timeout".into();
+            p.error = format!("Нет полного ответа за {timeout_ms} мс");
+        }
+    }
+    p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
+    p
+}
+pub fn error_category(error: &str) -> &'static str {
+    let s = error.to_lowercase();
+    if [
+        "certificate",
+        "certificat",
+        "cert_e_",
+        "untrustedroot",
+        "trustfailure",
+        "имя участника",
+        "недоверен",
+    ]
+    .iter()
+    .any(|k| s.contains(k))
+    {
+        "certificate"
+    } else if s.contains("dns") || s.contains("resolve") || s.contains("host is known") {
+        "dns"
+    } else if s.contains("timed out") || s.contains("timeout") {
+        "timeout"
+    } else if s.contains("tls") || s.contains("ssl") || s.contains("handshake") {
+        "tls_handshake"
+    } else if s.contains("refused") || s.contains("10061") {
+        "refused"
+    } else {
+        "connect"
+    }
+}
+fn redact_error(error: &str) -> String {
+    error
+        .split_whitespace()
+        .map(|w| {
+            if w.contains("://") {
+                redact_url(w.trim_matches(['(', ')', '\'', '"']))
+            } else {
+                w.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(600)
+        .collect()
+}
+pub async fn tcp(host: &str, port: u16, timeout_ms: u64) -> ProbeResult {
+    let start = Instant::now();
+    let mut p = ProbeResult {
+        target: format!("{host}:{port}"),
+        method: "TCP".into(),
+        ..Default::default()
+    };
+    match timeout(
+        Duration::from_millis(timeout_ms),
+        TcpStream::connect((host, port)),
+    )
+    .await
+    {
+        Ok(Ok(_)) => {
+            p.ok = true;
+            p.reachable = true;
+            p.ms = Some(start.elapsed().as_secs_f64() * 1000.);
+        }
+        Ok(Err(e)) => {
+            p.reachable = e.kind() == std::io::ErrorKind::ConnectionRefused;
+            p.category = if p.reachable { "refused" } else { "connect" }.into();
+            p.error = e.to_string();
+        }
+        Err(_) => {
+            p.category = "timeout".into();
+            p.error = "Таймаут подключения".into();
+        }
+    }
+    p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
+    p
+}
+pub async fn resolve(host: &str, timeout_ms: u64) -> ProbeResult {
+    let start = Instant::now();
+    let mut p = ProbeResult {
+        target: host.into(),
+        method: "SYSTEM_DNS".into(),
+        ..Default::default()
+    };
+    match timeout(
+        Duration::from_millis(timeout_ms),
+        bounded_addresses(host.to_owned(), 443),
+    )
+    .await
+    {
+        Ok(Ok(result)) => {
+            for ip in result.into_iter().map(|a| a.ip().to_string()) {
+                if !p.addresses.contains(&ip) {
+                    p.addresses.push(ip)
+                }
+            }
+            p.ok = !p.addresses.is_empty();
+            if p.ok {
+                p.ms = Some(start.elapsed().as_secs_f64() * 1000.)
+            } else {
+                p.category = "empty_answer".into();
+            }
+        }
+        Ok(Err(e)) => {
+            p.category = "dns".into();
+            p.error = e.to_string();
+        }
+        Err(_) => {
+            p.category = "timeout".into();
+            p.error = "Системный DNS не ответил вовремя".into();
+        }
+    }
+    p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
+    p
+}
+pub async fn dns(server: &str, host: &str, timeout_ms: u64) -> ProbeResult {
+    let start = Instant::now();
+    let mut p = ProbeResult {
+        target: format!("{server}:53/{host}"),
+        method: "UDP_DNS".into(),
+        ..Default::default()
+    };
+    if server.is_empty() {
+        p.category = "not_configured".into();
+        return p;
+    }
+    let work = async {
+        static ID: AtomicU16 = AtomicU16::new(0x4150);
+        let id = ID.fetch_add(1, Ordering::Relaxed);
+        let packet = dns_packet(id, host)?;
+        let dest = dns_socket(server)?;
+        let socket = UdpSocket::bind(if dest.is_ipv6() {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        socket.connect(dest).await.map_err(|e| e.to_string())?;
+        socket.send(&packet).await.map_err(|e| e.to_string())?;
+        let mut response = vec![0u8; 4096];
+        let n = socket
+            .recv(&mut response)
+            .await
+            .map_err(|e| e.to_string())?;
+        response.truncate(n);
+        if response.len() >= 4 && response[2] & 2 != 0 {
+            p.method = "DNS_TCP_FALLBACK".into();
+            let mut stream = TcpStream::connect(dest).await.map_err(|e| e.to_string())?;
+            stream
+                .write_all(&(packet.len() as u16).to_be_bytes())
+                .await
+                .map_err(|e| e.to_string())?;
+            stream.write_all(&packet).await.map_err(|e| e.to_string())?;
+            let size = stream.read_u16().await.map_err(|e| e.to_string())?;
+            response.resize(size as usize, 0);
+            stream
+                .read_exact(&mut response)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        p.addresses = parse_dns(&response, id)?;
+        p.ok = !p.addresses.is_empty();
+        p.ms = Some(start.elapsed().as_secs_f64() * 1000.);
+        Ok::<(), String>(())
+    };
+    match timeout(Duration::from_millis(timeout_ms), work).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            p.category = "dns".into();
+            p.error = e;
+        }
+        Err(_) => {
+            p.category = "timeout".into();
+            p.error = "DNS не ответил за отведённое время".into();
+        }
+    }
+    p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
+    p
+}
+fn dns_socket(server: &str) -> Result<SocketAddr, String> {
+    if let Some((ip, scope)) = server.rsplit_once('%') {
+        let address: std::net::Ipv6Addr = ip.parse().map_err(|_| "Некорректный IPv6 DNS")?;
+        let scope = scope
+            .parse::<u32>()
+            .map_err(|_| "Нужен числовой индекс IPv6-интерфейса")?;
+        Ok(SocketAddr::V6(SocketAddrV6::new(address, 53, 0, scope)))
+    } else {
+        Ok(SocketAddr::new(
+            server.parse().map_err(|_| "Нужен IP DNS-сервера")?,
+            53,
+        ))
+    }
+}
+fn dns_packet(id: u16, host: &str) -> Result<Vec<u8>, String> {
+    let mut p = vec![(id >> 8) as u8, id as u8, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in host.trim_end_matches('.').split('.') {
+        if label.is_empty() || label.len() > 63 || !label.is_ascii() {
+            return Err("Некорректное DNS-имя".into());
+        }
+        p.push(label.len() as u8);
+        p.extend_from_slice(label.as_bytes());
+    }
+    p.extend_from_slice(&[0, 0, 1, 0, 1]);
+    Ok(p)
+}
+fn skip_name(bytes: &[u8], pos: &mut usize) -> Result<(), String> {
+    for _ in 0..128 {
+        let n = *bytes.get(*pos).ok_or("Обрезанное DNS-имя")?;
+        *pos += 1;
+        if n == 0 {
+            return Ok(());
+        }
+        if n & 0xc0 == 0xc0 {
+            if bytes.get(*pos).is_none() {
+                break;
+            }
+            *pos += 1;
+            return Ok(());
+        }
+        if n > 63 {
+            break;
+        }
+        *pos += n as usize;
+        if *pos > bytes.len() {
+            break;
+        }
+    }
+    Err("Некорректное DNS-имя в ответе".into())
+}
+fn parse_dns(bytes: &[u8], id: u16) -> Result<Vec<String>, String> {
+    if bytes.len() < 12 || u16::from_be_bytes([bytes[0], bytes[1]]) != id || bytes[2] & 0x80 == 0 {
+        return Err("Несоответствующий DNS-ответ".into());
+    }
+    let rcode = bytes[3] & 15;
+    if rcode != 0 {
+        return Err(format!(
+            "DNS RCODE {rcode} ({})",
+            match rcode {
+                2 => "SERVFAIL",
+                3 => "NXDOMAIN",
+                5 => "REFUSED",
+                _ => "ошибка",
+            }
+        ));
+    }
+    let q = u16::from_be_bytes([bytes[4], bytes[5]]);
+    let count = u16::from_be_bytes([bytes[6], bytes[7]]);
+    if q > 16 || count > 512 {
+        return Err("Слишком большой DNS-ответ".into());
+    }
+    let mut pos = 12;
+    for _ in 0..q {
+        skip_name(bytes, &mut pos)?;
+        pos += 4;
+    }
+    let mut ips = vec![];
+    for _ in 0..count {
+        skip_name(bytes, &mut pos)?;
+        let header = bytes.get(pos..pos + 10).ok_or("Обрезанный DNS-ответ")?;
+        let kind = u16::from_be_bytes([header[0], header[1]]);
+        let class = u16::from_be_bytes([header[2], header[3]]);
+        let n = u16::from_be_bytes([header[8], header[9]]) as usize;
+        pos += 10;
+        let data = bytes.get(pos..pos + n).ok_or("Обрезанная DNS-запись")?;
+        pos += n;
+        if class == 1 && kind == 1 && n == 4 {
+            ips.push(std::net::Ipv4Addr::new(data[0], data[1], data[2], data[3]).to_string());
+        } else if class == 1 && kind == 28 && n == 16 {
+            ips.push(std::net::Ipv6Addr::from(<[u8; 16]>::try_from(data).unwrap()).to_string());
+        }
+    }
+    if ips.is_empty() {
+        Err("DNS ответил без A/AAAA записей".into())
+    } else {
+        Ok(ips)
+    }
+}
+pub async fn icmp(host: &str, timeout_ms: u64) -> ProbeResult {
+    let start = Instant::now();
+    let mut p = ProbeResult {
+        target: host.into(),
+        method: "ICMP".into(),
+        ..Default::default()
+    };
+    if host.is_empty() {
+        p.category = "not_available".into();
+        return p;
+    }
+    if let Err(e) = validate_host(host) {
+        p.error = e;
+        return p;
+    }
+    let mut command = tokio::process::Command::new("ping.exe");
+    command
+        .args(["-n", "1", "-w", &timeout_ms.to_string(), host])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    match timeout(Duration::from_millis(timeout_ms + 1500), command.output()).await {
+        Ok(Ok(out)) => {
+            let text = match std::str::from_utf8(&out.stdout) {
+                Ok(s) => s.to_owned(),
+                Err(_) => encoding_rs::IBM866.decode(&out.stdout).0.into_owned(),
+            };
+            p.ms = parse_ping(&text);
+            p.ok = p.ms.is_some();
+            p.reachable = p.ok;
+            if !p.ok {
+                p.category = "icmp_no_reply".into();
+                p.error = "Нет ICMP-ответа; возможна фильтрация".into();
+            }
+        }
+        Ok(Err(e)) => {
+            p.error = e.to_string();
+            p.category = "process".into();
+        }
+        Err(_) => {
+            p.category = "timeout".into();
+            p.error = "Таймаут ICMP-проверки".into();
+        }
+    }
+    p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
+    p
+}
+fn parse_ping(text: &str) -> Option<f64> {
+    static R: OnceLock<regex::Regex> = OnceLock::new();
+    let r = R.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:time|время)\s*([=<])\s*(\d+(?:[.,]\d+)?)\s*(?:ms|мс)").unwrap()
+    });
+    let cap = r.captures(text)?;
+    if &cap[1] == "<" {
+        Some(0.5)
+    } else {
+        cap[2].replace(',', ".").parse().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn safe_targets() {
+        for x in ["-n 5", "1.1.1.1 & calc", ";cmd", ""] {
+            assert!(validate_host(x).is_err());
+        }
+        assert!(validate_host("::1").is_ok());
+        assert!(validate_url("file:///c:/secret").is_err());
+        assert!(validate_url("https://user:pass@example.com").is_err());
+    }
+    #[test]
+    fn tls_reset_is_not_certificate_proof() {
+        assert_eq!(
+            error_category("TLS handshake connection reset"),
+            "tls_handshake"
+        );
+        assert_eq!(error_category("certificate expired"), "certificate");
+    }
+    #[test]
+    fn localised_ipv6_ping() {
+        assert_eq!(parse_ping("Reply from ::1: time<1ms"), Some(0.5));
+        assert_eq!(parse_ping("Ответ от 1.1.1.1: время=20мс TTL=58"), Some(20.));
+        assert!(parse_ping("Destination host unreachable").is_none());
+    }
+    #[test]
+    fn secrets_not_logged() {
+        assert_eq!(
+            redact_url("https://user:password@example.com/path?token=secret#secret"),
+            "https://example.com/path"
+        );
+    }
+    #[test]
+    fn malformed_dns_rejected() {
+        assert!(parse_dns(&[0; 11], 1).is_err());
+        let mut empty = vec![0, 1, 0x81, 0x80, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(parse_dns(&empty, 1).is_err());
+        empty[3] = 0x83;
+        assert!(parse_dns(&empty, 1).unwrap_err().contains("NXDOMAIN"));
+    }
+    #[test]
+    fn link_local_dns_keeps_scope() {
+        let address = dns_socket("fe80::1%12").unwrap();
+        assert!(matches!(address,SocketAddr::V6(ip)if ip.scope_id()==12));
+    }
+}

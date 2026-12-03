@@ -14,6 +14,7 @@ namespace WtfNetWatch.Ui
         static TrayIcon tray;
         static int lastSev = -1;
         static bool lastUp = true;
+        static DateTime? lastOutageStart;
         public static bool StartHidden;
         public static string ShotDir;
         public static int ShotWait = 25;
@@ -27,14 +28,21 @@ namespace WtfNetWatch.Ui
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                // Регистрируем до ранних выходов режима снимков/самопроверки.
+                desktop.Exit += (_, __) =>
+                {
+                    try { Tools2.CancelActive(); }
+                    catch (Exception ex) { App.LogCrash(ex); }
+                    finally { Collector.Stop = true; tray?.Dispose(); }
+                };
 
                 Store.EnsureFiles();
-                if (App.Cfg2.WebEnabled) Web.Start(App.Cfg2.Port);
 
                 new Thread(Collector.Run) { IsBackground = true }.Start();
                 new Thread(Collector.RunExtras) { IsBackground = true }.Start();
 
                 Win = new MainWindow();
+                Win.Closed += (_, __) => Shutdown(desktop);
                 BuildTray(desktop);
 
                 if (!StartHidden) Win.Show();
@@ -51,7 +59,7 @@ namespace WtfNetWatch.Ui
                         System.IO.File.WriteAllText(
                             System.IO.Path.Combine(Cfg.LogDir, "dragtest.txt"),
                             Win.DragSelfTest(), new System.Text.UTF8Encoding(true));
-                        desktop.Shutdown();
+                        Shutdown(desktop);
                     };
                     dt.Start();
                     return;
@@ -62,7 +70,7 @@ namespace WtfNetWatch.Ui
                     if (ShotW > 0) { Win.Width = ShotW; Win.Height = ShotH; }
                     Win.Show();
                     var delay = new DispatcherTimer { Interval = TimeSpan.FromSeconds(ShotWait) };
-                    delay.Tick += (_, __) => { delay.Stop(); Win.SaveShots(ShotDir); desktop.Shutdown(); };
+                    delay.Tick += (_, __) => { delay.Stop(); Win.SaveShots(ShotDir); Shutdown(desktop); };
                     delay.Start();
                     return;
                 }
@@ -73,9 +81,17 @@ namespace WtfNetWatch.Ui
                 t.Tick += (_, __) => UpdateTray();
                 t.Start();
 
-                desktop.Exit += (_, __) => { Collector.Stop = true; Web.Stop(); };
             }
             base.OnFrameworkInitializationCompleted();
+        }
+
+        static bool shuttingDown;
+        static void Shutdown(IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            if (shuttingDown) return;
+            shuttingDown = true;
+            Win?.PrepareShutdown();
+            desktop.Shutdown();
         }
 
         void BuildTray(IClassicDesktopStyleApplicationLifetime desktop)
@@ -83,14 +99,12 @@ namespace WtfNetWatch.Ui
             var menu = new NativeMenu();
             var open = new NativeMenuItem("Открыть");
             open.Click += (_, __) => Win.ShowFromTray();
-            var web = new NativeMenuItem("Веб-панель в браузере");
-            web.Click += (_, __) => App.OpenUrl("http://localhost:" + Web.BoundPort + "/");
             var logs = new NativeMenuItem("Папка с логами");
             logs.Click += (_, __) => App.OpenFolder(Cfg.LogDir);
             var quit = new NativeMenuItem("Выход");
-            quit.Click += (_, __) => { Collector.Stop = true; Web.Stop(); desktop.Shutdown(); };
+            quit.Click += (_, __) => Shutdown(desktop);
 
-            menu.Add(open); menu.Add(web);
+            menu.Add(open);
             menu.Add(new NativeMenuItemSeparator());
             menu.Add(logs);
             menu.Add(new NativeMenuItemSeparator());
@@ -112,7 +126,9 @@ namespace WtfNetWatch.Ui
         {
             try
             {
-                int sev = 0; bool up = true; int downFor = 0; string text = "работает"; string verdict = "";
+                int sev = 0; bool up = true, hasPulse = false; int downFor = 0;
+                string text = "ожидаем первый замер"; string verdict = "";
+                DateTime pulseAt = DateTime.Now;
                 lock (Store.Lock)
                 {
                     if (Store.Rows.Count > 0)
@@ -120,13 +136,20 @@ namespace WtfNetWatch.Ui
                         var last = Store.Rows[^1];
                         sev = last.Sev;
                         verdict = last.Verdict;
-                        text = Verdicts.Text(last.Verdict);
+                        text = string.IsNullOrWhiteSpace(last.VerdictText) ? Verdicts.Text(last.Verdict) : last.VerdictText;
                     }
                     if (Store.Pulse.Count > 0)
                     {
-                        up = Store.Pulse[^1].Up;
+                        hasPulse = true;
+                        var latest = Store.Pulse[^1];
+                        up = latest.Up;
+                        pulseAt = latest.Ts;
                         if (!up)
-                            for (int i = Store.Pulse.Count - 1; i >= 0 && !Store.Pulse[i].Up; i--) downFor++;
+                        {
+                            var start = Store.DownSince ?? latest.Ts;
+                            lastOutageStart ??= start;
+                            downFor = Math.Max(0, (int)(pulseAt - start).TotalSeconds);
+                        }
                     }
                 }
                 if (!up) sev = 3;
@@ -139,17 +162,20 @@ namespace WtfNetWatch.Ui
                 }
                 tray.ToolTipText = up ? "WTF NetWatch — " + text : "Связи нет уже " + downFor + " с";
 
-                if (up != lastUp)
+                if (hasPulse && up != lastUp)
                 {
                     // Уведомления идут через общую очередь, а не напрямую: так все
                     // они проходят одни и те же правила и паузу между повторами.
                     if (!up && App.Cfg2.NotifyOnOutage)
-                        Store.Raise("outage", "Интернет пропал", text, 3, 20);
+                        Store.Raise("outage", "Проверки связи не проходят", "Контрольные запросы не завершены. Причина уточняется полным замером.", 3, 20);
                     else if (up && App.Cfg2.NotifyOnRecover)
                         Store.Raise("recover", "Связь вернулась",
-                            downFor > 0 ? "Не работало " + downFor + " с." : "Интернет снова работает.", 0, 20);
+                            lastOutageStart.HasValue
+                                ? "Проверки снова проходят. Перерыв: " + Math.Max(0, (int)(pulseAt - lastOutageStart.Value).TotalSeconds) + " с."
+                                : "Внешние проверки снова проходят.", 0, 20);
                     lastUp = up;
                 }
+                if (up) lastOutageStart = null;
 
                 if (App.Cfg2.NotifyOnVerdict && lastVerdict != null && lastVerdict != verdict && up)
                     Store.Raise("verdict:" + verdict, "Диагноз сменился", text, sev, 90);
