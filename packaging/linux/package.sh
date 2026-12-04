@@ -35,7 +35,7 @@ install -d -m 755 "$stage/usr/bin" "$stage/usr/lib/wtf-netwatch"
 cp -a -- "$publish/." "$stage/usr/lib/wtf-netwatch/"
 ln -s ../lib/wtf-netwatch/WTF-NetWatch "$stage/usr/bin/wtf-netwatch"
 install -Dm644 "$here/wtf-netwatch.desktop" "$stage/usr/share/applications/wtf-netwatch.desktop"
-install -Dm644 "$here/wtf-netwatch.svg" "$stage/usr/share/icons/hicolor/scalable/apps/wtf-netwatch.svg"
+install -Dm644 "$here/../../avalonia/Assets/netwatch.svg" "$stage/usr/share/icons/hicolor/scalable/apps/wtf-netwatch.svg"
 chmod -R go-w "$stage/usr"
 
 deb="wtf-netwatch_${version}-1_amd64.deb"
@@ -73,7 +73,7 @@ pkgver = ${version}-1
 pkgdesc = $description
 url = $project_url
 builddate = ${SOURCE_DATE_EPOCH:-$(date +%s)}
-packager = WTF NetWatch
+packager = NetWatch
 size = $(du -sb -- "$stage/usr" | cut -f1)
 arch = x86_64
 xdata = pkgtype=pkg

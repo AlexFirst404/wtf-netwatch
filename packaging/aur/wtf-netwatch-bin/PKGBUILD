@@ -1,0 +1,40 @@
+# Maintainer: AlexFirst404 (https://github.com/AlexFirst404/wtf-netwatch/issues)
+# SPDX-License-Identifier: 0BSD
+pkgname=wtf-netwatch-bin
+pkgver=4.5.0
+pkgrel=1
+pkgdesc='Desktop network monitoring and diagnostics (upstream binary)'
+arch=('x86_64')
+url='https://github.com/AlexFirst404/wtf-netwatch'
+license=('LicenseRef-NetWatch')
+depends=(
+  'glibc>=2.35' 'gcc-libs' 'krb5' 'libssl.so=3-64' 'libcrypto.so=3-64'
+  'icu' 'zlib' 'ca-certificates' 'tzdata' 'libx11' 'libice' 'libsm'
+  'fontconfig' 'libxext' 'libxi' 'libxrandr' 'libxcursor' 'libglvnd'
+  'ttf-dejavu' 'glib2' 'xdg-utils' 'iproute2' 'iputils' 'traceroute'
+)
+makedepends=('libarchive')
+optdepends=(
+  'xorg-xwayland: launch in Wayland sessions'
+  'iw: Wi-Fi information'
+  'networkmanager: per-link DNS and Wi-Fi information'
+  'systemd: systemd-resolved integration'
+)
+provides=("wtf-netwatch=${pkgver}")
+conflicts=('wtf-netwatch')
+options=('!strip' '!debug')
+
+_release=4.5
+_archive="wtf-netwatch-${pkgver}-1-x86_64.pkg.tar.zst"
+source=("$_archive::$url/releases/download/v${_release}/${_archive}" 'LICENSE.upstream')
+noextract=("$_archive")
+sha256sums=(
+  '15f54b6234af19b5918f92ee5f0b850515b526bfe73b8ac27532694520ee3fb7'
+  'b764d03b2057c4dd957b4863f791c738f96845f8db951e32afcb69ac10c9c44e'
+)
+
+package() {
+  # Retain the release payload and launcher symlink, excluding Pacman metadata.
+  bsdtar -xf "$srcdir/$_archive" -C "$pkgdir" usr
+  install -Dm644 "$srcdir/LICENSE.upstream" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.upstream"
+}

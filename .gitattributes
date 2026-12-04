@@ -1,1 +1,3 @@
 packaging/linux/*.sh text eol=lf
+packaging/linux/*.desktop text eol=lf
+packaging/aur/** text eol=lf

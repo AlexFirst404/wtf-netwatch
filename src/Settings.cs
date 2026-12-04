@@ -129,7 +129,7 @@ namespace WtfNetWatch
             try
             {
                 var sb = new StringBuilder();
-                sb.AppendLine("# WTF NetWatch — настройки. Меняются из программы (вкладка «Настройки»).");
+                sb.AppendLine("# Настройки NetWatch. Их можно изменить на вкладке «Настройки».");
                 sb.AppendLine();
                 sb.AppendLine("pulseSeconds=" + PulseSeconds.ToString(Cfg.Inv));
                 sb.AppendLine("fullSeconds=" + FullSeconds.ToString(Cfg.Inv));

@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="packaging/linux/wtf-netwatch.svg" width="72" height="72" alt="Значок WTF NetWatch">
-  <h1>WTF NetWatch</h1>
+  <img src="avalonia/Assets/netwatch.svg" width="72" height="72" alt="Значок NetWatch">
+  <h1>NetWatch</h1>
   <p><strong>Мониторинг интернета и диагностика сбоев сети</strong></p>
   <p>
     <a href="https://github.com/AlexFirst404/wtf-netwatch/actions/workflows/windows.yml"><img src="https://github.com/AlexFirst404/wtf-netwatch/actions/workflows/windows.yml/badge.svg?branch=main" alt="Проверки Windows"></a>
@@ -19,7 +19,7 @@ NetWatch показывает доступность интернета, зад�
 | Debian 12/13 и Ubuntu 22.04/24.04/26.04 | [.deb](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/wtf-netwatch_4.5.0-1_amd64.deb) | `sudo apt install ./wtf-netwatch_4.5.0-1_amd64.deb` |
 | Arch Linux | [.pkg.tar.zst](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/wtf-netwatch-4.5.0-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./wtf-netwatch-4.5.0-1-x86_64.pkg.tar.zst` |
 
-После установки на Linux откройте **WTF NetWatch** в меню приложений или выполните `wtf-netwatch`. Для графического окна нужна сессия X11 или XWayland. Значок в трее доступен в окружениях с поддержкой StatusNotifierItem. В готовые сборки уже входят .NET и сетевое ядро.
+После установки на Linux откройте NetWatch в меню приложений или выполните `wtf-netwatch`. Для графического окна нужна сессия X11 или XWayland. Значок в трее доступен в окружениях с поддержкой StatusNotifierItem. В готовые сборки уже входят .NET и сетевое ядро.
 
 [Релиз v4.5](https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.5) · [Контрольные суммы SHA-256](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/SHA256SUMS) · [Все версии](https://github.com/AlexFirst404/wtf-netwatch/releases)
 

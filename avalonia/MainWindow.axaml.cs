@@ -5,9 +5,9 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -101,7 +101,7 @@ namespace WtfNetWatch.Ui
                 NavList.Children.Add(b);
                 navs.Add(b);
             }
-            BtnDiagFolder.Content = Row("folder", "Снимки аварий");
+            BtnDiagFolder.Content = Row("report", "Снимки аварий");
             BtnLogsFolder.Content = Row("folder", "Папка с логами");
         }
 
@@ -114,10 +114,10 @@ namespace WtfNetWatch.Ui
             sp.Children.Add(t);
             return sp;
         }
-        static Control Row(string icon, string text)
+        static Control Row(string icon, string text, IBrush iconBrush = null)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            sp.Children.Add(Icons.Make(icon, 15));
+            sp.Children.Add(Icons.Make(icon, 15, iconBrush));
             sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
             return sp;
         }
@@ -128,6 +128,27 @@ namespace WtfNetWatch.Ui
             SpeedIcon.Content = Icons.Make("download", 17, new SolidColorBrush(Palette.Ok));
             StabIcon.Content = Icons.Make("pulse", 17, new SolidColorBrush(Palette.Warn));
             SitesIcon.Content = Icons.Make("globe", 17, new SolidColorBrush(Palette.Purple));
+
+            AddToolIcon(BtnPathTrace, "route");
+            AddToolIcon(BtnSpeed, "download");
+            AddToolIcon(BtnStab, "pulse");
+            AddToolIcon(BtnCheckAll, "refresh");
+            AddToolIcon(BtnCheckSite, "scan");
+            AddToolIcon(BtnPing, "ping");
+            AddToolIcon(BtnTrace, "route");
+            AddToolIcon(BtnDiag, "report");
+        }
+
+        static void AddToolIcon(Button button, string icon)
+        {
+            if (button.Content is string title)
+                SetToolCaption(button, icon, title);
+        }
+
+        static void SetToolCaption(Button button, string icon, string title)
+        {
+            button.Content = Row(icon, title, button.Classes.Contains("primary") ? new SolidColorBrush(Palette.Text) : null);
+            AutomationProperties.SetName(button, title);
         }
 
         void OnNav(object s, RoutedEventArgs e)
@@ -148,7 +169,7 @@ namespace WtfNetWatch.Ui
                 navs[i].Background = on ? onBg : Brushes.Transparent;
                 navs[i].Foreground = new SolidColorBrush(on ? Palette.Text : Palette.Muted);
                 navs[i].FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
-                if (navs[i].Content is StackPanel sp && sp.Children.Count > 0 && sp.Children[0] is Path p)
+                if (navs[i].Content is StackPanel sp && sp.Children.Count > 0 && sp.Children[0] is VectorIcon p)
                     p.Stroke = new SolidColorBrush(on ? Palette.Accent : Palette.Muted);
             }
             if (index == 1) RefreshCharts();
@@ -455,7 +476,7 @@ namespace WtfNetWatch.Ui
         Border Tile(string icon, string k, string v, string note, Color color)
         {
             var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-            head.Children.Add(Icons.Make(icon, 14, new SolidColorBrush(color), 1.5));
+            head.Children.Add(Icons.Make(icon, 14, new SolidColorBrush(color)));
             head.Children.Add(Cls(new TextBlock { Text = k.ToUpperInvariant(), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, "label"));
             var val = new TextBlock
             {
@@ -927,6 +948,7 @@ namespace WtfNetWatch.Ui
         int toolOperation;
         Button activeToolButton;
         object activeToolCaption;
+        string activeToolName;
 
         Button[] ToolButtons() => new[] { BtnPathTrace, BtnSpeed, BtnStab, BtnCheckAll, BtnCheckSite, BtnPing, BtnTrace, BtnDiag };
 
@@ -937,7 +959,7 @@ namespace WtfNetWatch.Ui
                 if (owner == activeToolButton && !toolCancelRequested)
                 {
                     toolCancelRequested = true;
-                    owner.Content = "Отмена…";
+                    SetToolCaption(owner, "cross", "Отмена…");
                     owner.IsEnabled = false;
                     ToolStatus.Text = "Останавливаю проверку…";
                     cancelDispatchPending = true;
@@ -966,8 +988,9 @@ namespace WtfNetWatch.Ui
             toolOperation++;
             activeToolButton = owner;
             activeToolCaption = owner.Content;
+            activeToolName = AutomationProperties.GetName(owner);
             foreach (var button in ToolButtons()) button.IsEnabled = button == owner;
-            owner.Content = "Отмена";
+            SetToolCaption(owner, "cross", "Отмена");
             ToolStatus.Text = status;
             ToolStatus.IsVisible = true;
             return true;
@@ -998,6 +1021,7 @@ namespace WtfNetWatch.Ui
                             finally
                             {
                                 activeToolButton.Content = activeToolCaption;
+                                AutomationProperties.SetName(activeToolButton, activeToolName);
                                 foreach (var button in ToolButtons()) button.IsEnabled = true;
                                 activeToolButton = null;
                                 toolRunning = false;
@@ -1428,7 +1452,7 @@ namespace WtfNetWatch.Ui
             {
                 e.Cancel = true;
                 Hide();
-                Toast.Show("WTF NetWatch свёрнут", "Программа продолжает следить за сетью. Значок — в трее.", 0);
+                Toast.Show(App.DisplayName + " свёрнут", "Мониторинг продолжается. Окно можно открыть из трея.", 0);
             }
         }
 

@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 <#
-    WTF-Report — собирает HTML-отчёт из CSV, который пишет WTF-NetWatch.ps1.
+    Создаёт HTML-отчёт из журнала CSV приложения NetWatch.
     Можно запускать когда угодно, даже пока сборщик работает.
 
     Примеры:
@@ -23,7 +23,7 @@ if ([string]::IsNullOrWhiteSpace($Csv)) {
     $f = Get-ChildItem -LiteralPath $logs -Filter 'netwatch_*.csv' -ErrorAction SilentlyContinue |
          Where-Object { $_.Name -notmatch '_old\d+\.csv$' } |
          Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $f) { throw "Не найден ни один netwatch_*.csv в $logs — сначала погоняй WTF-NetWatch.ps1." }
+    if (-not $f) { throw "В каталоге $logs нет журналов netwatch_*.csv. Запустите NetWatch, чтобы собрать измерения." }
     $Csv = $f.FullName
 }
 if (-not (Test-Path -LiteralPath $Csv)) { throw "Нет файла: $Csv" }
@@ -302,7 +302,7 @@ $topCulprit = $null
 if ($byCulprit.Count -gt 0) { $topCulprit = ($byCulprit.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1) }
 
 if (-not $topCulprit -or $badTotal -le 0) {
-    $conclusion = 'За период наблюдения сеть вела себя ровно — ни одного отклонения. Если обрывы всё-таки случаются, погоняй сборщик дольше и обязательно захвати момент, когда «инет лёг»: именно в этот момент скрипт снимет трассировки и разложит вину по полочкам.'
+    $conclusion = 'За период наблюдения отклонений не обнаружено. Если связь пропадает, оставьте NetWatch запущенным до следующего сбоя, чтобы записать диагностические проверки.'
 } else {
     $share = [math]::Round(100.0 * $topCulprit.Value / $badTotal, 0)
     $conclusion = "Из {0} суммарного времени проблем {1}% приходится на «{2}». Это и есть основной подозреваемый." -f (Fmt-Dur $badTotal), $share, $topCulprit.Key
@@ -356,10 +356,10 @@ code{background:#1c2129;padding:1px 6px;border-radius:4px;font-size:12px;color:#
 $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine('<!doctype html><html lang="ru"><head><meta charset="utf-8">')
 [void]$sb.AppendLine('<meta name="viewport" content="width=device-width,initial-scale=1">')
-[void]$sb.AppendLine("<title>WTF NetWatch — отчёт $($first.ToString('yyyy-MM-dd'))</title>")
+[void]$sb.AppendLine("<title>NetWatch — отчёт $($first.ToString('yyyy-MM-dd'))</title>")
 [void]$sb.AppendLine("<style>$css</style></head><body><div class=""wrap"">")
 
-[void]$sb.AppendLine('<h1>Какого хуя ложится интернет — отчёт</h1>')
+[void]$sb.AppendLine('<h1>Отчёт о сетевом подключении</h1>')
 [void]$sb.AppendLine(("<div class=""sub"">Наблюдение: <b>{0:dd.MM.yyyy HH:mm:ss}</b> — <b>{1:dd.MM.yyyy HH:mm:ss}</b> &nbsp;·&nbsp; {2} замеров каждые {3} c &nbsp;·&nbsp; <code>{4}</code> ({5}), роутер <code>{6}</code></div>" -f `
     $first, $last, $total, $stepSec, (Esc $last1.Iface), (Esc $last1.IfaceType), (Esc $last1.GwIp)))
 

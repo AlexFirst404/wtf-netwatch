@@ -46,7 +46,7 @@ namespace WtfNetWatch
             Directory.CreateDirectory(Store.DiagDir());
             string file = Path.Combine(Store.DiagDir(), "diagnostics_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", Cfg.Inv) + ".txt");
             var text = new StringBuilder();
-            text.AppendLine("WTF NetWatch " + App.Version + " — диагностический отчёт");
+            text.AppendLine("NetWatch " + App.Version + " — диагностический отчёт");
             text.AppendLine("Создан: " + DateTime.Now.ToString("O"));
             text.AppendLine("Ядро: Rust. Интерфейс: исходная Avalonia. Все времена локальные с часовым поясом.");
             text.AppendLine("Интерпретация: отсутствие ответа ICMP не доказывает обрыв; VPN/прокси не считаются причиной без подтверждения.");

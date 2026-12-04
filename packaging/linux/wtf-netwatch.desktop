@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=WTF NetWatch
+Name=NetWatch
 Comment=Monitor and diagnose network connectivity
 Comment[ru]=Мониторинг и диагностика сетевого подключения
 Exec=wtf-netwatch

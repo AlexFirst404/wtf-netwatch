@@ -18,7 +18,8 @@ namespace WtfNetWatch
 {
     static class App
     {
-        public const string Version = "4.5";
+        public const string Version = "4.5.1";
+        public const string DisplayName = "NetWatch";
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string RunName = "WTF NetWatch";
 
@@ -139,8 +140,7 @@ namespace WtfNetWatch
             catch { }
         }
 
-        // Значок в трее рисуем сами — цветная точка на тёмном круге.
-        // Кешируем: значок меняется часто, а пересоздавать битмап каждый раз незачем.
+        // Значок в трее сохраняет прежний круг, цвет точки показывает состояние сети.
         static readonly WindowIcon[] icons = new WindowIcon[4];
         public static WindowIcon Icon(int sev)
         {

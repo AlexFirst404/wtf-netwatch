@@ -33,7 +33,7 @@ namespace WtfNetWatch
             {
                 var rows = Store.Rows;
                 sb.Append(@"<!doctype html><html lang='ru'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><title>WTF NetWatch — отчёт</title><style>
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>NetWatch — отчёт о подключении</title><style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#0a0d12;color:#c9d1d9;font:14px/1.55 'Segoe UI',system-ui,sans-serif}
 .wrap{max-width:1100px;margin:0 auto;padding:28px 18px 60px}
@@ -61,7 +61,7 @@ tr:last-child td{border-bottom:none}
 code{background:#1c2129;padding:1px 6px;border-radius:5px;color:#d2a8ff}
 footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#48515c;font-size:11.5px}
 </style></head><body><div class='wrap'>");
-                sb.Append("<h1>Какого хуя ложится интернет — отчёт</h1>");
+                sb.Append("<h1>Отчёт о сетевом подключении</h1>");
 
                 if (rows.Count == 0)
                 {
@@ -201,7 +201,7 @@ footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#4851
                 sb.Append("</table></div>");
 
                 sb.Append("<footer>Сформировано " + DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss", Cfg.Inv) +
-                          " · WTF NetWatch " + App.Version +
+                          " · NetWatch " + App.Version +
                           "<br>Результаты отдельных проб и переходы состояния записаны в <code>logs/netwatch-core-*.jsonl</code>; ручные экспорты — в <code>logs/diag</code>.</footer>");
                 sb.Append("</div></body></html>");
             }

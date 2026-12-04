@@ -115,7 +115,7 @@ namespace WtfNetWatch.Ui
             tray = new TrayIcon
             {
                 Icon = App.Icon(0),
-                ToolTipText = "WTF NetWatch",
+                ToolTipText = App.DisplayName,
                 Menu = menu,
                 IsVisible = true
             };
@@ -162,7 +162,7 @@ namespace WtfNetWatch.Ui
                     if (tray != null) tray.Icon = App.Icon(sev);
                     if (Win != null) Win.Icon = App.Icon(sev);
                 }
-                if (tray != null) tray.ToolTipText = up ? "WTF NetWatch — " + text : "Связи нет уже " + downFor + " с";
+                if (tray != null) tray.ToolTipText = up ? App.DisplayName + " — " + text : "Связи нет уже " + downFor + " с";
 
                 if (hasPulse && up != lastUp)
                 {

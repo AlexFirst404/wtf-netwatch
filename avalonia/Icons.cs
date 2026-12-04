@@ -1,82 +1,87 @@
-// Иконки. Не шрифт и не картинки — векторные контуры 24×24, которые рисуются
-// обводкой со скруглёнными концами. Так они остаются чёткими на любом масштабе
-// и выглядят как системные иконки Apple: тонкая линия, простая геометрия,
-// никаких заливок и мелких деталей.
-
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
-using Avalonia.Controls.Shapes;
+using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace WtfNetWatch.Ui
 {
     static class Icons
     {
-        // Все контуры нарисованы в квадрате 24×24 с полем в 2 пикселя,
-        // чтобы обводка не срезалась по краям.
-        static readonly Dictionary<string, string> P = new()
+        // A shared 24 × 24 viewbox keeps the glyph proportions consistent at every size.
+        static readonly Dictionary<string, Geometry> Geometries = new Dictionary<string, string>
         {
-            // навигация
-            ["gauge"] = "M3.5 15.5a8.5 8.5 0 1 1 17 0 M12 15.5l4.2-5.2",
-            ["chart"] = "M3.5 20.5h17 M6.5 20.5V12 M11 20.5V4.5 M15.5 20.5v-5.5 M20 20.5v-9",
-            ["alert"] = "M12 3.6 21 19.4H3z M12 9.6v4.6 M12 17.2h.01",
-            ["checks"] = "M4 6.5h9 M4 12h9 M4 17.5h6 M15.5 16.6l2 2 4-4.4",
-            ["sliders"] = "M4 7.5h6 M14 7.5h6 M4 16.5h10 M18 16.5h2 M12 7.5a2 2 0 1 0 0-.01 M16 16.5a2 2 0 1 0 0-.01",
-            ["external"] = "M14 4.5h5.5V10 M19.5 4.5 12 12 M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10",
+            ["gauge"] = "M3 17a9 9 0 1 1 18 0v2H3z M12 8.5V10 M6.8 11l1 1 M17.2 11l-1 1 M12 16l3-3",
+            ["chart"] = "M4 4v14a2 2 0 0 0 2 2h14 M7.5 15l4-4 3.2 2.1L20 7.5",
+            ["alert"] = "M10.6 4.7a1.6 1.6 0 0 1 2.8 0l7.2 12.6a1.6 1.6 0 0 1-1.4 2.4H4.8a1.6 1.6 0 0 1-1.4-2.4z M12 9.5v4.3 M12 16.8h.01",
+            ["checks"] = "M3.5 6.5l1.5 1.5 3-3 M11 7h9 M3.5 12l1.5 1.5 3-3 M11 12.5h9 M3.5 17.5 5 19l3-3 M11 18h9",
+            ["sliders"] = "M3.5 6h3 M10.5 6h10 M3.5 12h10 M17.5 12h3 M3.5 18h5 M12.5 18h8 M10.5 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M17.5 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M12.5 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
 
-            // сеть
-            ["wifi"] = "M2.8 9.2a14 14 0 0 1 18.4 0 M6 12.6a9.4 9.4 0 0 1 12 0 M9.2 16a4.8 4.8 0 0 1 5.6 0 M12 19.4h.01",
-            ["ethernet"] = "M4 9.5h16v5.5H4z M7.5 15v3 M12 15v3 M16.5 15v3 M9 9.5V6h6v3.5",
-            ["router"] = "M3.5 13.5h17v6h-17z M7 16.5h.01 M10.5 16.5h.01 M17 16.5h1.5 M12 10V6.5 M8.8 7.4a4.5 4.5 0 0 1 6.4 0",
-            ["globe"] = "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17 M3.5 12h17 M12 3.5c2.4 2.6 3.6 5.4 3.6 8.5s-1.2 5.9-3.6 8.5 M12 3.5c-2.4 2.6-3.6 5.4-3.6 8.5s1.2 5.9 3.6 8.5",
-            ["shield"] = "M12 3.5 19.5 6v6c0 4-3.2 7.2-7.5 8.5C7.7 19.2 4.5 16 4.5 12V6z M9 12.2l2.2 2.2 4-4.2",
-            ["lock"] = "M6.5 11h11v9h-11z M9 11V8a3 3 0 0 1 6 0v3 M12 15v2",
-            ["dns"] = "M12 4.5c3.6 0 6.5 1.3 6.5 3s-2.9 3-6.5 3-6.5-1.3-6.5-3 2.9-3 6.5-3 M5.5 7.5v9c0 1.7 2.9 3 6.5 3s6.5-1.3 6.5-3v-9 M5.5 12c0 1.7 2.9 3 6.5 3s6.5-1.3 6.5-3",
-            ["bolt"] = "M13.5 3.5 6 13.5h5l-.5 7 7.5-10h-5z",
-            ["pulse"] = "M3 12.5h4l2.5-6.5 4 13 2.5-6.5h5",
-            ["clock"] = "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17 M12 7.5V12l3 2",
-            ["route"] = "M6.5 5.5a2 2 0 1 0 0 .01 M17.5 18.5a2 2 0 1 0 0 .01 M6.5 7.5v4a3 3 0 0 0 3 3h5a3 3 0 0 1 3 3",
-            ["download"] = "M12 4v11 M7.5 10.5 12 15l4.5-4.5 M4.5 19.5h15",
-            ["gauge-hi"] = "M12 20.5a8.5 8.5 0 1 1 8.5-8.5 M12 12l5-4 M12 20.5v-2",
+            ["wifi"] = "M3 8.7a14 14 0 0 1 18 0 M6.4 12.2a8.8 8.8 0 0 1 11.2 0 M9.6 15.7a3.8 3.8 0 0 1 4.8 0 M12 19h.01",
+            ["ethernet"] = "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 9h10v5h-3v2h-4v-2H7z M10 9v2 M14 9v2",
+            ["router"] = "M5.5 12h13a2.5 2.5 0 0 1 2.5 2.5v3a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-3A2.5 2.5 0 0 1 5.5 12z M7 16h.01 M11 16h.01 M15 16h3 M12 12V8 M8.7 6.5a4.7 4.7 0 0 1 6.6 0",
+            ["globe"] = "M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z M3.5 12h17 M12 3.5C9.8 5.8 8.7 8.8 8.7 12s1.1 6.2 3.3 8.5c2.2-2.3 3.3-5.3 3.3-8.5S14.2 5.8 12 3.5z",
+            ["shield"] = "M12 3.5l7.2 3.1v4.8c0 3.9-2.5 7-7.2 9.1-4.7-2.1-7.2-5.2-7.2-9.1V6.6z M8.9 12l2 2.1 4.3-4.3",
+            ["lock"] = "M7 10h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z M8 10V7a4 4 0 0 1 8 0v3 M12 14v2",
+            ["dns"] = "M5.5 4.5h13a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z M5.5 13h13a2 2 0 0 1 2 2v2.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2z M7.7 8h.01 M7.7 16.2h.01 M12 8h4.5 M12 16.2h4.5",
+            ["bolt"] = "M13.5 3.5l-8 9.8h5.3l-.5 7.2 8.2-10.2h-5.4z",
+            ["pulse"] = "M3.5 12h4.2l2.5-6 3.8 12 2.5-6h4",
+            ["clock"] = "M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z M12 7.7v4.7l3 1.7",
+            ["route"] = "M8.2 6a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0 M20.2 18a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0 M6 8.2v1.3A2.5 2.5 0 0 0 8.5 12h7a2.5 2.5 0 0 1 2.5 2.5v1.3",
+            ["download"] = "M12 4v10.5 M8 10.5l4 4 4-4 M4 15v2.5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V15",
 
-            // действия и состояния
-            ["refresh"] = "M20 12a8 8 0 1 1-2.4-5.7 M20 4v4.5h-4.5",
-            ["folder"] = "M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z",
-            ["check"] = "M5 12.5 10 17.5 19.5 7",
-            ["cross"] = "M6.5 6.5 17.5 17.5 M17.5 6.5 6.5 17.5",
-            ["info"] = "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17 M12 11v5.5 M12 7.8h.01",
-            ["drag"] = "M9 7h.01 M15 7h.01 M9 12h.01 M15 12h.01 M9 17h.01 M15 17h.01",
-            ["chevron-down"] = "M6.5 9.5 12 15l5.5-5.5",
-            ["chevron-right"] = "M9.5 6.5 15 12l-5.5 5.5",
-            ["bell"] = "M6.5 10a5.5 5.5 0 0 1 11 0c0 4 1.5 5.5 1.5 5.5H5S6.5 14 6.5 10 M10 19a2.2 2.2 0 0 0 4 0",
-            ["window"] = "M3.5 6.5h17v11h-17z M3.5 10h17",
-            ["play"] = "M8 5.5 18.5 12 8 18.5z",
-        };
+            ["refresh"] = "M20 11a8 8 0 0 0-13.6-5.7L4 7.7 M4 3.8v4h4 M4 13a8 8 0 0 0 13.6 5.7l2.4-2.4 M20 20.2v-4h-4",
+            ["folder"] = "M5.5 5.5h4.8L12 8h6.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2z",
+            ["scan"] = "M8 4H5.5A1.5 1.5 0 0 0 4 5.5V8 M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8 M4 16v2.5A1.5 1.5 0 0 0 5.5 20H8 M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16 M8 12h8",
+            ["ping"] = "M12 3.5a8.5 8.5 0 1 0 8.5 8.5 M12 7.5a4.5 4.5 0 1 0 4.5 4.5 M12 12l6.5-6.5 M17.5 5.5h1v1",
+            ["report"] = "M8 3.5h6l4.5 4.7V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V6A2.5 2.5 0 0 1 8 3.5z M14 3.5V8h4.5 M9 12.5h6 M9 16.5h6",
+            ["cross"] = "M6.5 6.5l11 11 M17.5 6.5l-11 11",
+            ["info"] = "M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0z M12 11.3v5 M12 7.7h.01",
+            ["drag"] = "M9 6.5h.01 M15 6.5h.01 M9 12h.01 M15 12h.01 M9 17.5h.01 M15 17.5h.01"
+        }.ToDictionary(pair => pair.Key, pair => Geometry.Parse(pair.Value), StringComparer.Ordinal);
 
-        public static Geometry Geo(string name)
+        public static VectorIcon Make(string name, double size = 18, IBrush brush = null, double weight = 2.15) =>
+            new(Geometries.GetValueOrDefault(name, Geometries["info"]), size, brush, weight);
+    }
+
+    sealed class VectorIcon : Control
+    {
+        public static readonly StyledProperty<IBrush> StrokeProperty =
+            AvaloniaProperty.Register<VectorIcon, IBrush>(nameof(Stroke));
+
+        static VectorIcon() => AffectsRender<VectorIcon>(StrokeProperty);
+
+        readonly Geometry geometry;
+        readonly double weight;
+
+        public IBrush Stroke
         {
-            string d;
-            if (!P.TryGetValue(name, out d)) d = P["info"];
-            return Geometry.Parse(d);
+            get => GetValue(StrokeProperty);
+            set => SetValue(StrokeProperty, value);
         }
 
-        /// Иконка как элемент интерфейса. Обводка, а не заливка — отсюда лёгкость.
-        public static Path Make(string name, double size = 18, IBrush brush = null, double weight = 1.6)
+        public VectorIcon(Geometry geometry, double size, IBrush brush, double weight)
         {
-            var scale = size / 24.0;
-            return new Path
-            {
-                Data = Geo(name),
-                Stroke = brush ?? new SolidColorBrush(Palette.Muted),
-                StrokeThickness = weight / scale,
-                StrokeLineCap = PenLineCap.Round,
-                StrokeJoin = PenLineJoin.Round,
-                Fill = null,
-                Stretch = Stretch.Uniform,
-                Width = size,
-                Height = size,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            };
+            this.geometry = geometry;
+            this.weight = weight;
+            Stroke = brush ?? new SolidColorBrush(Palette.Muted);
+            Width = Height = size;
+            VerticalAlignment = VerticalAlignment.Center;
+            IsHitTestVisible = false;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            double side = Math.Min(Bounds.Width, Bounds.Height);
+            if (side <= 0 || Stroke == null)
+                return;
+
+            using var offset = context.PushTransform(Matrix.CreateTranslation((Bounds.Width - side) / 2, (Bounds.Height - side) / 2));
+            using var viewbox = context.PushTransform(Matrix.CreateScale(side / 24, side / 24));
+            var pen = new Pen(Stroke, weight, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            context.DrawGeometry(null, pen, geometry);
         }
     }
 }

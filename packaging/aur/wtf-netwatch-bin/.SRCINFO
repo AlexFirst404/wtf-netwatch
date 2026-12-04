@@ -1,0 +1,47 @@
+pkgbase = wtf-netwatch-bin
+	pkgdesc = Desktop network monitoring and diagnostics (upstream binary)
+	pkgver = 4.5.0
+	pkgrel = 1
+	url = https://github.com/AlexFirst404/wtf-netwatch
+	arch = x86_64
+	license = LicenseRef-NetWatch
+	makedepends = libarchive
+	depends = glibc>=2.35
+	depends = gcc-libs
+	depends = krb5
+	depends = libssl.so=3-64
+	depends = libcrypto.so=3-64
+	depends = icu
+	depends = zlib
+	depends = ca-certificates
+	depends = tzdata
+	depends = libx11
+	depends = libice
+	depends = libsm
+	depends = fontconfig
+	depends = libxext
+	depends = libxi
+	depends = libxrandr
+	depends = libxcursor
+	depends = libglvnd
+	depends = ttf-dejavu
+	depends = glib2
+	depends = xdg-utils
+	depends = iproute2
+	depends = iputils
+	depends = traceroute
+	optdepends = xorg-xwayland: launch in Wayland sessions
+	optdepends = iw: Wi-Fi information
+	optdepends = networkmanager: per-link DNS and Wi-Fi information
+	optdepends = systemd: systemd-resolved integration
+	provides = wtf-netwatch=4.5.0
+	conflicts = wtf-netwatch
+	noextract = wtf-netwatch-4.5.0-1-x86_64.pkg.tar.zst
+	options = !strip
+	options = !debug
+	source = wtf-netwatch-4.5.0-1-x86_64.pkg.tar.zst::https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/wtf-netwatch-4.5.0-1-x86_64.pkg.tar.zst
+	source = LICENSE.upstream
+	sha256sums = 15f54b6234af19b5918f92ee5f0b850515b526bfe73b8ac27532694520ee3fb7
+	sha256sums = b764d03b2057c4dd957b4863f791c738f96845f8db951e32afcb69ac10c9c44e
+
+pkgname = wtf-netwatch-bin

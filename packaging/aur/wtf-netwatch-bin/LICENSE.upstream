@@ -1,0 +1,8 @@
+NetWatch upstream license notice
+
+The upstream NetWatch v4.5 repository and release do not declare a
+software license for the application. This notice grants no rights in
+NetWatch or its dependencies. The packaging recipe downloads the
+upstream release published by the project owner:
+
+https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.5

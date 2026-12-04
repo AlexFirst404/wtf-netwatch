@@ -9,11 +9,13 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>WTF-NetWatch</AssemblyName>
     <RootNamespace>WtfNetWatch</RootNamespace>
-    <Version>4.5.0</Version>
+    <Version>4.5.1</Version>
+    <Product>NetWatch</Product>
+    <AssemblyTitle>NetWatch</AssemblyTitle>
     <ApplicationManifest Condition="'$(LinuxBuild)' != 'true'">app.manifest</ApplicationManifest>
     <!-- Avalonia сама рисует всё окно, встроенные ресурсы WinForms не нужны -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <ApplicationIcon></ApplicationIcon>
+    <ApplicationIcon Condition="'$(LinuxBuild)' != 'true'">Assets/netwatch.ico</ApplicationIcon>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 

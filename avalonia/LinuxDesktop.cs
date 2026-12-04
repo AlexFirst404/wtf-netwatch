@@ -43,7 +43,7 @@ namespace WtfNetWatch
                 throw new IOException("Недопустимый путь к приложению для автозапуска.");
             string quoted = executable.Replace("\\", "\\\\\\\\").Replace("\"", "\\\\\"")
                 .Replace("`", "\\\\`").Replace("$", "\\\\$").Replace("%", "%%");
-            File.WriteAllText(AutostartFile, "[Desktop Entry]\nType=Application\nName=WTF NetWatch\n" +
+            File.WriteAllText(AutostartFile, "[Desktop Entry]\nType=Application\nName=" + App.DisplayName + "\n" +
                 "Exec=\"" + quoted + "\" --tray\nTerminal=false\nX-GNOME-Autostart-enabled=true\n");
         }
 

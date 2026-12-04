@@ -2,7 +2,7 @@
 rem ASCII ONLY: Cyrillic in a .bat together with chcp breaks cmd parsing.
 chcp 65001 >nul
 cd /d "%~dp0avalonia"
-title WTF NetWatch - build
+title NetWatch - build
 where dotnet >nul 2>&1
 if errorlevel 1 (
   echo.

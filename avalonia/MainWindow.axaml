@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:WtfNetWatch.Ui"
         x:Class="WtfNetWatch.Ui.MainWindow"
-        Title="WTF NetWatch"
+        Title="NetWatch"
         Width="1180" Height="780"
         MinWidth="380" MinHeight="360"
         WindowStartupLocation="CenterScreen">
@@ -40,8 +40,8 @@
 
         <StackPanel Grid.Row="0" Margin="0,18,0,12">
           <StackPanel x:Name="Brand" Margin="18,0,14,0" Spacing="1">
-            <TextBlock Text="WTF NetWatch" FontSize="15.5" FontWeight="SemiBold" Foreground="#F4F7FA"/>
-            <TextBlock Text="какого хуя ложится инет" FontSize="10.5" Foreground="#525C6B"/>
+            <TextBlock Text="NetWatch" FontSize="15.5" FontWeight="SemiBold" Foreground="#F4F7FA"/>
+            <TextBlock Text="Мониторинг сети" FontSize="10.5" Foreground="#525C6B"/>
           </StackPanel>
         </StackPanel>
 
