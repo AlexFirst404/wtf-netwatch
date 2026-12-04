@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.Versioning;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -53,18 +54,17 @@ namespace WtfNetWatch.Ui
             }
             AvApp.ShotDir = shotDir;
 
-            mutex = new Mutex(true, shotDir == null ? "WtfNetWatch_Single" : "WtfNetWatch_Shot", out bool isNew);
-            if (!isNew)
-            {
-                // Второй запуск не плодит копию, а поднимает окно уже работающей.
-                try { EventWaitHandle.OpenExisting(ShowEvent).Set(); } catch { }
-                return 0;
-            }
-            StartShowListener();
-
-            AvApp.StartHidden = hidden;
             try
             {
+                using var linuxInstance = OperatingSystem.IsLinux()
+                    ? LinuxInstance.Start(shotDir != null, () => Dispatcher.UIThread.Post(() => AvApp.Win?.ShowFromTray()))
+                    : null;
+                if (OperatingSystem.IsLinux() && linuxInstance == null)
+                    return 0;
+                if (OperatingSystem.IsWindows() && !StartWindowsInstance(shotDir != null))
+                    return 0;
+
+                AvApp.StartHidden = hidden;
                 return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
             }
             catch (Exception ex)
@@ -72,6 +72,18 @@ namespace WtfNetWatch.Ui
                 App.LogCrash(ex);
                 return 1;
             }
+        }
+
+        [SupportedOSPlatform("windows")]
+        static bool StartWindowsInstance(bool screenshot)
+        {
+            mutex = new Mutex(true, screenshot ? "WtfNetWatch_Shot" : "WtfNetWatch_Single", out bool isNew);
+            if (isNew) StartShowListener();
+            else
+            {
+                try { using var show = EventWaitHandle.OpenExisting(ShowEvent); show.Set(); } catch { }
+            }
+            return isNew;
         }
 
         // Packaging smoke check: exercises embedded DLL extraction, ABI, DTOs and clean shutdown.
@@ -109,6 +121,7 @@ namespace WtfNetWatch.Ui
             }
         }
 
+        [SupportedOSPlatform("windows")]
         static void StartShowListener()
         {
             var ev = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEvent);

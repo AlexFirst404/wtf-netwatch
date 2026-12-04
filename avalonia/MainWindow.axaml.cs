@@ -615,7 +615,7 @@ namespace WtfNetWatch.Ui
                     "запрос " + Ms(last.HttpMs),
                     last.HttpsProbed == 0 ? Palette.Muted : last.HttpsOkN == last.HttpsProbed ? Palette.Ok : last.HttpsOkN > 0 ? Palette.Warn : Palette.Bad));
                 tilePanel.Children.Add(Tile("dns", "DNS", last.ResolverOk ? "имена резолвятся" : "НЕ РЕЗОЛВЯТСЯ",
-                    $"система {(last.DnsSysOk ? "+" : "−")} · роутер {(last.DnsGwOk ? "+" : "−")} · 1.1.1.1 {(last.DnsPubOk ? "+" : "−")}",
+                    $"система {(last.DnsSysOk ? "+" : "−")} · роутер {(last.DnsGwOk ? "+" : "−")} · внешний DNS {(last.DnsPubOk ? "+" : "−")}",
                     last.ResolverOk ? Palette.Ok : Palette.Bad));
                 tilePanel.Children.Add(Tile("globe", "внешний IP", string.IsNullOrEmpty(last.EgressIp) ? "—" : last.EgressIp,
                     string.IsNullOrEmpty(last.Colo) ? "" : "точка входа " + last.Colo, Palette.Text));
@@ -696,11 +696,12 @@ namespace WtfNetWatch.Ui
 
         void OnPathTrace(object s, RoutedEventArgs e)
         {
+            string target = ControlTarget();
             Busy(BtnPathTrace, "Строю путь наружу…", () =>
             {
-                var nodes = Tools2.PathTo("1.1.1.1", 15);
+                var nodes = Tools2.PathTo(target, 15);
                 var sb = new StringBuilder();
-                sb.AppendLine("ПУТЬ НАРУЖУ (до 1.1.1.1)");
+                sb.AppendLine($"ПУТЬ НАРУЖУ (до {target})");
                 sb.AppendLine();
                 foreach (var n in nodes)
                 {
@@ -1084,10 +1085,16 @@ namespace WtfNetWatch.Ui
             });
         }
 
+        static string ControlTarget()
+        {
+            lock (Store.Lock)
+                return Store.Rows.Count > 0 ? Store.Rows[^1].ControlTarget : "1.1.1.1";
+        }
+
         string ToolTarget()
         {
             string value = (UrlBox.Text ?? "").Trim();
-            if (value.Length == 0) return "1.1.1.1";
+            if (value.Length == 0) return ControlTarget();
             if (System.Net.IPAddress.TryParse(value, out var address)) return address.ToString();
             if (Uri.TryCreate(value.Contains("://") ? value : "https://" + value, UriKind.Absolute, out var uri)
                 && (uri.Scheme == "http" || uri.Scheme == "https")
@@ -1391,7 +1398,7 @@ namespace WtfNetWatch.Ui
             if (a == null) return;
             Toast.Show(a.Title, a.Body, a.Sev);
             if (a.Sev >= 2 && App.Cfg2.SoundOnOutage)
-                try { Console.Beep(); } catch { }
+                App.PlayAlertSound();
         }
 
         void OnTestToast(object s, RoutedEventArgs e)
@@ -1417,7 +1424,7 @@ namespace WtfNetWatch.Ui
 
         void OnClosing(object sender, WindowClosingEventArgs e)
         {
-            if (!closingForReal && App.Cfg2.CloseToTray)
+            if (!closingForReal && App.Cfg2.CloseToTray && AvApp.TrayAvailable())
             {
                 e.Cancel = true;
                 Hide();

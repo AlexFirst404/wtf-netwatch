@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     net::{IpAddr, SocketAddr, SocketAddrV6, ToSocketAddrs},
-    process::Stdio,
+    process::{Output, Stdio},
     sync::{
         atomic::{AtomicU16, Ordering},
         Arc, OnceLock,
@@ -488,6 +488,129 @@ fn parse_dns(bytes: &[u8], id: u16) -> Result<Vec<String>, String> {
         Ok(ips)
     }
 }
+pub(crate) enum NetworkCommand {
+    Ping,
+    Trace,
+}
+
+impl NetworkCommand {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Ping => "ping",
+            Self::Trace if cfg!(windows) => "tracert",
+            Self::Trace => "traceroute",
+        }
+    }
+
+    fn executable(&self) -> std::path::PathBuf {
+        if cfg!(windows) {
+            let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+            std::path::PathBuf::from(system)
+                .join("System32")
+                .join(format!("{}.exe", self.name()))
+        } else {
+            std::path::Path::new("/usr/bin").join(self.name())
+        }
+    }
+}
+
+pub(crate) async fn network_command(
+    tool: NetworkCommand,
+    args: &[String],
+) -> Result<Output, String> {
+    if !cfg!(any(windows, target_os = "linux")) {
+        return Err("Системные ICMP-инструменты предусмотрены для Windows и Linux".into());
+    }
+    // Both callers supply fixed option names and validated destinations. No shell is used.
+    let mut command = tokio::process::Command::new(tool.executable());
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    #[cfg(target_os = "linux")]
+    command.env("LC_ALL", "C");
+    let output = command
+        .output()
+        .await
+        .map_err(|error| format!("Не удалось запустить {}: {error}", tool.name()))?;
+    if output.stdout.len() > 128 * 1024 || output.stderr.len() > 8 * 1024 {
+        return Err(format!("Вывод {} превысил лимит", tool.name()));
+    }
+    Ok(output)
+}
+
+pub(crate) fn console_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) if cfg!(windows) => encoding_rs::IBM866.decode(bytes).0.into_owned(),
+        Err(_) => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+pub(crate) fn command_failure(tool: &str, output: &Output) -> String {
+    let reason: String = console_text(&output.stderr)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(240)
+        .collect();
+    if reason.is_empty() {
+        format!("{tool} завершился с ошибкой ({})", output.status)
+    } else {
+        format!("{tool}: {reason}")
+    }
+}
+
+fn ping_args(host: &str, timeout_ms: u64) -> Vec<String> {
+    let family = if host.contains(':') { "-6" } else { "-4" };
+    if cfg!(windows) {
+        vec![
+            family.into(),
+            "-n".into(),
+            "1".into(),
+            "-w".into(),
+            timeout_ms.to_string(),
+            host.into(),
+        ]
+    } else {
+        vec![
+            family.into(),
+            "-n".into(),
+            "-c".into(),
+            "1".into(),
+            "-W".into(),
+            format!("{}.{:03}", timeout_ms / 1000, timeout_ms % 1000),
+            "--".into(),
+            host.into(),
+        ]
+    }
+}
+
+async fn ping_command(host: &str, timeout_ms: u64) -> Result<Option<f64>, String> {
+    let host = validate_host(host)?;
+    let output = network_command(NetworkCommand::Ping, &ping_args(&host, timeout_ms)).await?;
+    // iputils reports missing replies with status 1 and an operational error with status 2.
+    if cfg!(target_os = "linux") && !output.status.success() && output.status.code() != Some(1) {
+        return Err(command_failure("ping", &output));
+    }
+    Ok(parse_ping(&console_text(&output.stdout)))
+}
+
+pub(crate) async fn ping(host: &str, timeout_ms: u64) -> Result<Option<f64>, String> {
+    timeout(
+        Duration::from_millis(timeout_ms.saturating_add(1500)),
+        ping_command(host, timeout_ms),
+    )
+    .await
+    .map_err(|_| "Таймаут ICMP-проверки".to_owned())?
+}
+
 pub async fn icmp(host: &str, timeout_ms: u64) -> ProbeResult {
     let start = Instant::now();
     let mut p = ProbeResult {
@@ -499,26 +622,14 @@ pub async fn icmp(host: &str, timeout_ms: u64) -> ProbeResult {
         p.category = "not_available".into();
         return p;
     }
-    if let Err(e) = validate_host(host) {
-        p.error = e;
-        return p;
-    }
-    let mut command = tokio::process::Command::new("ping.exe");
-    command
-        .args(["-n", "1", "-w", &timeout_ms.to_string(), host])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
-    match timeout(Duration::from_millis(timeout_ms + 1500), command.output()).await {
-        Ok(Ok(out)) => {
-            let text = match std::str::from_utf8(&out.stdout) {
-                Ok(s) => s.to_owned(),
-                Err(_) => encoding_rs::IBM866.decode(&out.stdout).0.into_owned(),
-            };
-            p.ms = parse_ping(&text);
+    match timeout(
+        Duration::from_millis(timeout_ms.saturating_add(1500)),
+        ping_command(host, timeout_ms),
+    )
+    .await
+    {
+        Ok(Ok(rtt)) => {
+            p.ms = rtt;
             p.ok = p.ms.is_some();
             p.reachable = p.ok;
             if !p.ok {
@@ -545,7 +656,11 @@ fn parse_ping(text: &str) -> Option<f64> {
     });
     let cap = r.captures(text)?;
     if &cap[1] == "<" {
-        Some(0.5)
+        cap[2]
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .map(|limit| limit / 2.0)
     } else {
         cap[2].replace(',', ".").parse().ok()
     }
@@ -576,6 +691,11 @@ mod tests {
         assert_eq!(parse_ping("Reply from ::1: time<1ms"), Some(0.5));
         assert_eq!(parse_ping("Ответ от 1.1.1.1: время=20мс TTL=58"), Some(20.));
         assert!(parse_ping("Destination host unreachable").is_none());
+        assert_eq!(
+            parse_ping("64 bytes from ::1: icmp_seq=1 ttl=64 time=0.034 ms\nrtt min/avg/max/mdev = 0.034/0.034/0.034/0.000 ms"),
+            Some(0.034)
+        );
+        assert!(parse_ping("From 127.0.0.1 icmp_seq=1 Destination Host Unreachable\n1 packets transmitted, 0 received, 100% packet loss, time 0ms").is_none());
     }
     #[test]
     fn secrets_not_logged() {
