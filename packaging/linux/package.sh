@@ -80,7 +80,8 @@ xdata = pkgtype=pkg
 depend = glibc>=2.35
 depend = gcc-libs
 depend = krb5
-depend = openssl
+depend = libssl.so=3-64
+depend = libcrypto.so=3-64
 depend = icu
 depend = zlib
 depend = ca-certificates

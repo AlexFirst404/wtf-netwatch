@@ -3,6 +3,9 @@ set -euo pipefail
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+trap 'printf "Failed check at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2
+    test ! -f "$work/check.json" || cat "$work/check.json" >&2
+    find "$work" -name crash.log -exec cat {} \; >&2' ERR
 
 export XDG_CONFIG_HOME="$work/config"
 export XDG_STATE_HOME="$work/state"
@@ -23,3 +26,4 @@ xvfb-run -a -s '-screen 0 1280x900x24' \
 test "$(find "$work/screens" -maxdepth 1 -name '*.png' -size +0c | wc -l)" -ge 5
 test -s "$XDG_CONFIG_HOME/wtf-netwatch/settings.ini"
 test -d "$XDG_STATE_HOME/wtf-netwatch/logs"
+echo 'Desktop launcher, autostart, diagnostics and GUI rendering passed'
