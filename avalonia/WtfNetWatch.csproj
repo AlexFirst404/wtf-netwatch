@@ -34,6 +34,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+    <!-- A patched backport compatible with Avalonia's Linux D-Bus backend. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" Condition="'$(LinuxBuild)' == 'true'" />
   </ItemGroup>
 
   <!-- Existing native UI and managed presentation adapters; network core is Rust. -->
