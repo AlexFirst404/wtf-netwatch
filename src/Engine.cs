@@ -44,6 +44,7 @@ namespace WtfNetWatch
         public string EgressIp = "", Colo = "", Warp = "";
         public bool VpnActive, VpnTunnel;
         public string VpnName = "", ExitIf = "";
+        public string ControlTarget = "1.1.1.1";
         public int Mtu;
         public string Note = "";
         public string Confidence = "", Advice = "", VerdictText = "";

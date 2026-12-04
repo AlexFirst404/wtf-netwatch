@@ -5,6 +5,7 @@ No internet, administrator privileges or system network changes are required.
 """
 import ctypes
 import json
+import os
 import pathlib
 import socket
 import ssl
@@ -16,8 +17,10 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-DLL = ROOT / "rust-core" / "target" / "release" / "netwatch_core.dll"
-native = ctypes.CDLL(str(DLL))
+LIBRARY_NAME = "netwatch_core.dll" if sys.platform == "win32" else "libnetwatch_core.so"
+BUILD_DIR = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "rust-core" / "target"))
+LIBRARY = pathlib.Path(os.environ.get("NETWATCH_CORE_LIBRARY", BUILD_DIR / "release" / LIBRARY_NAME))
+native = ctypes.CDLL(str(LIBRARY.resolve()))
 native.nw_call.argtypes = [ctypes.c_char_p]
 native.nw_call.restype = ctypes.c_void_p
 native.nw_free.argtypes = [ctypes.c_void_p]
@@ -176,12 +179,46 @@ class AbiTests(unittest.TestCase):
         self.assertEqual(result["Basic"]["Stage"], "TLS")
         self.assertFalse(result["CertValid"])
 
-    def test_10_trace_loopback_uses_real_windows_command(self):
+    def test_10_trace_loopback_uses_real_system_command(self):
         result = call("trace", target="127.0.0.1", max_hops=3, id="trace-loopback")
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["Hop"], 1)
         self.assertEqual(result[0]["Ip"], "127.0.0.1")
         self.assertTrue(result[0]["Responds"])
+        self.assertEqual(result[0]["Role"], "цель")
+
+    def test_11_ping_loopback_uses_real_system_command(self):
+        result = call("ping", target="127.0.0.1", count=2, id="ping-loopback")
+        self.assertEqual(result["Received"], 2, result)
+
+    def test_12_ipv6_loopback_ping_and_trace(self):
+        try:
+            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as sock:
+                sock.bind(("::1", 0))
+        except OSError as error:
+            self.skipTest(f"IPv6 loopback is unavailable: {error}")
+        ping = call("ping", target="::1", count=1, id="ping-v6")
+        self.assertEqual(ping["Received"], 1, ping)
+        path = call("trace", target="::1", max_hops=3, id="trace-v6")
+        self.assertEqual(path[0]["Ip"], "::1", path)
+        self.assertEqual(path[0]["Role"], "цель")
+
+    def test_13_cancels_running_icmp_test(self):
+        test_id = "cancel-running-ping"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(call, "ping", target="127.0.0.1", count=150, id=test_id)
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                if any(event["id"] == test_id for event in call("poll")):
+                    break
+                time.sleep(0.02)
+            else:
+                call("cancel", id=test_id)
+                self.fail("ICMP test did not start")
+            self.assertTrue(call("cancel", id=test_id)["Cancelled"])
+            result = pending.result(timeout=2)
+            self.assertTrue(result["Cancelled"], result)
+            self.assertLess(result["Sent"], 150, result)
 
 
 if __name__ == "__main__":

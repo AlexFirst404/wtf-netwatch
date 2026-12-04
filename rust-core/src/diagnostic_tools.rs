@@ -291,6 +291,12 @@ fn host(input: &str) -> Result<String, String> {
     if let Ok(ip) = text.trim_matches(['[', ']']).parse::<IpAddr>() {
         return Ok(ip.to_string());
     }
+    let address = text.trim_matches(['[', ']']);
+    if let Some((ip, scope)) = address.split_once('%') {
+        if let (Ok(ip), Ok(scope)) = (ip.parse::<std::net::Ipv6Addr>(), scope.parse::<u32>()) {
+            return Ok(format!("{ip}%{scope}"));
+        }
+    }
     if text.is_empty()
         || text.len() > 253
         || text.starts_with('-')
@@ -315,6 +321,12 @@ async fn resolve(
 ) -> Result<Vec<SocketAddr>, String> {
     if let Ok(ip) = name.trim_matches(['[', ']']).parse::<IpAddr>() {
         return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    if name.contains('%') {
+        let address = format!("[{name}]:{port}")
+            .parse::<std::net::SocketAddrV6>()
+            .map_err(|_| "Некорректный IPv6-адрес с номером интерфейса")?;
+        return Ok(vec![SocketAddr::V6(address)]);
     }
     bounded(token, deadline, async {
         // A system resolver call cannot be forcibly cancelled. Its permit stays
@@ -640,77 +652,84 @@ async fn site(input: &str, timeout_ms: u64, token: &CancellationToken) -> Result
     }))
 }
 
-fn console_text(bytes: &[u8]) -> String {
-    match std::str::from_utf8(bytes) {
-        Ok(text) => text.to_owned(),
-        Err(_) => encoding_rs::IBM866.decode(bytes).0.into_owned(),
+fn address_host(address: SocketAddr) -> String {
+    match address {
+        SocketAddr::V6(ip) if ip.scope_id() != 0 => format!("{}%{}", ip.ip(), ip.scope_id()),
+        _ => address.ip().to_string(),
     }
 }
 
-async fn command(
-    exe: &str,
-    args: &[String],
-    token: &CancellationToken,
-    deadline: Instant,
-) -> Result<String, String> {
-    #[cfg(not(windows))]
-    {
-        let _ = (exe, args, token, deadline);
-        Err("ICMP-инструменты этой сборки доступны только в Windows".into())
-    }
-    #[cfg(windows)]
-    {
-        let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        let executable = std::path::PathBuf::from(system).join("System32").join(exe);
-        let mut cmd = tokio::process::Command::new(executable);
-        cmd.args(args).creation_flags(0x08000000).kill_on_drop(true);
-        let output = bounded(token, deadline, async {
-            cmd.output()
-                .await
-                .map_err(|_| "Не удалось запустить системный сетевой инструмент".into())
-        })
-        .await?;
-        if output.stdout.len() > 128 * 1024 {
-            return Err("Вывод системного инструмента превысил лимит".into());
-        }
-        Ok(console_text(&output.stdout))
-    }
+fn trace_ip(token: &str) -> Option<IpAddr> {
+    let token = token.trim_matches(['[', ']']);
+    token.split('%').next()?.parse().ok()
 }
 
-fn ping_time(text: &str) -> Option<f64> {
-    static RX: OnceLock<regex::Regex> = OnceLock::new();
-    let rx = RX.get_or_init(|| {
-        regex::Regex::new(r"(?i)(?:time|время)\s*([=<])\s*(\d+)\s*(?:ms|мс)").unwrap()
-    });
-    rx.captures(text).and_then(|m| {
-        m[2].parse::<f64>()
-            .ok()
-            .map(|v| if &m[1] == "<" { v / 2.0 } else { v })
+fn trace_rtt(text: &str) -> Option<f64> {
+    let value = text.trim_start_matches('<').parse::<f64>().ok()?;
+    Some(if text.starts_with('<') {
+        value / 2.0
+    } else {
+        value
     })
 }
 
-async fn ping(ip: IpAddr, token: &CancellationToken) -> Result<Option<f64>, String> {
-    let args = vec![
-        if ip.is_ipv6() { "-6" } else { "-4" }.into(),
-        "-n".into(),
-        "1".into(),
-        "-w".into(),
-        "1200".into(),
-        ip.to_string(),
-    ];
-    let text = command(
-        "ping.exe",
-        &args,
-        token,
-        Instant::now() + Duration::from_millis(2200),
-    )
-    .await?;
-    Ok(ping_time(&text))
+fn windows_trace_reply(line: &str, fields: &[&str]) -> (Option<IpAddr>, Option<f64>) {
+    static RX: OnceLock<regex::Regex> = OnceLock::new();
+    let rx = RX.get_or_init(|| regex::Regex::new(r"(?i)(<?\d+(?:\.\d+)?)\s*(?:ms|мс)").unwrap());
+    let ip = fields.iter().rev().find_map(|s| trace_ip(s));
+    let rtts: Vec<f64> = rx
+        .captures_iter(line)
+        .filter_map(|m| trace_rtt(&m[1]))
+        .collect();
+    (ip, mean(&rtts))
 }
 
-fn trace_nodes(text: &str, target: IpAddr) -> Vec<Value> {
-    static RX: OnceLock<regex::Regex> = OnceLock::new();
-    let rx = RX.get_or_init(|| regex::Regex::new(r"(?i)(<?\d+)\s*(?:ms|мс)").unwrap());
+struct TraceResponse {
+    ip: IpAddr,
+    ms: f64,
+    error: Option<String>,
+}
+
+fn linux_trace_reply(
+    fields: &[&str],
+    target: IpAddr,
+) -> (Option<IpAddr>, Option<f64>, bool, Option<String>) {
+    // traceroute prints the address once, then repeats RTTs for that address.
+    // Follow address changes on ECMP routes so the displayed RTT stays attached
+    // to the displayed host. !H, !N, !X and other !codes mark ICMP errors.
+    let mut address = None;
+    let mut responses = Vec::new();
+    let mut fields = fields.iter().skip(1).copied().peekable();
+    while let Some(field) = fields.next() {
+        if let Some(ip) = trace_ip(field) {
+            address = Some(ip);
+        } else if let Some(ms) = trace_rtt(field).filter(|_| fields.peek() == Some(&"ms")) {
+            fields.next();
+            let error = fields
+                .next_if(|annotation| annotation.starts_with('!'))
+                .map(|value| value.chars().take(12).collect::<String>());
+            if let Some(ip) = address {
+                responses.push(TraceResponse { ip, ms, error });
+            }
+        }
+    }
+    let Some(reply) = responses
+        .iter()
+        .find(|response| response.ip == target && response.error.is_none())
+        .or_else(|| responses.first())
+    else {
+        return (None, None, false, None);
+    };
+    let reached = reply.ip == target && reply.error.is_none();
+    let rtts: Vec<f64> = responses
+        .iter()
+        .filter(|response| response.ip == reply.ip && response.error == reply.error)
+        .map(|response| response.ms)
+        .collect();
+    (Some(reply.ip), mean(&rtts), reached, reply.error.clone())
+}
+
+fn trace_nodes(text: &str, target: IpAddr, linux: bool) -> Vec<Value> {
     let mut nodes = Vec::new();
     for line in text.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
@@ -721,35 +740,60 @@ fn trace_nodes(text: &str, target: IpAddr) -> Vec<Value> {
         else {
             continue;
         };
-        let ip = fields
-            .iter()
-            .rev()
-            .find_map(|s| s.trim_matches(['[', ']']).parse::<IpAddr>().ok());
-        let rtts: Vec<f64> = rx
-            .captures_iter(line)
-            .filter_map(|m| {
-                let raw = &m[1];
-                raw.trim_start_matches('<').parse::<f64>().ok().map(|v| {
-                    if raw.starts_with('<') {
-                        v / 2.0
-                    } else {
-                        v
-                    }
-                })
-            })
-            .collect();
-        let rtt = mean(&rtts);
-        let reached = ip == Some(target);
+        let (ip, rtt, reached, marker) = if linux {
+            linux_trace_reply(&fields, target)
+        } else {
+            let (ip, rtt) = windows_trace_reply(line, &fields);
+            (ip, rtt, ip == Some(target), None)
+        };
+        let note = if let Some(marker) = marker {
+            format!("ICMP-ответ с ошибкой {marker}; достижение цели не подтверждено")
+        } else if reached && linux {
+            "Получен ответ на трассировочную UDP-пробу к цели".into()
+        } else if reached {
+            "Адрес назначения ответил на ICMP".into()
+        } else if ip.is_some() {
+            "Ответ на истечение TTL; принадлежность узла и потери транзитного трафика не определяются".into()
+        } else {
+            "Нет ICMP-ответа: узел может фильтровать или ограничивать ответы. Это не доказывает обрыв".into()
+        };
         nodes.push(json!({"Hop":hop,"Ip":ip.map(|i|i.to_string()).unwrap_or_else(||"не ответил".into()),
             "Rtt":rtt,"Responds":ip.is_some(),"Role":if reached {"цель"} else {"промежуточный узел"},
-            "Note":if reached {"Адрес назначения ответил на ICMP"} else if ip.is_some() {
-                "Ответ на истечение TTL; принадлежность узла и потери транзитного трафика не определяются"
-            } else {"Нет ICMP-ответа: узел может фильтровать или ограничивать ответы. Это не доказывает обрыв"}}));
+            "Note":note}));
         if reached {
             break;
         }
     }
     nodes
+}
+
+fn trace_args(target: SocketAddr, max_hops: u32) -> Vec<String> {
+    let family = if target.is_ipv6() { "-6" } else { "-4" };
+    if cfg!(windows) {
+        vec![
+            family.into(),
+            "-d".into(),
+            "-h".into(),
+            max_hops.to_string(),
+            "-w".into(),
+            "800".into(),
+            address_host(target),
+        ]
+    } else {
+        vec![
+            family.into(),
+            "-n".into(),
+            "-m".into(),
+            max_hops.to_string(),
+            "-q".into(),
+            "3".into(),
+            "-N".into(),
+            "1".into(),
+            "-w".into(),
+            "0.8".into(),
+            address_host(target),
+        ]
+    }
 }
 
 async fn trace(
@@ -760,27 +804,22 @@ async fn trace(
 ) -> Result<Value, String> {
     let name = host(input)?;
     let addresses = resolve(&name, 0, token, Instant::now() + Duration::from_secs(4)).await?;
-    let ip = addresses[0].ip();
+    let address = addresses[0];
     progress(id, json!({"fraction":0.0,"total":max_hops,"sent":0}));
-    let args = vec![
-        if ip.is_ipv6() { "-6" } else { "-4" }.into(),
-        "-d".into(),
-        "-h".into(),
-        max_hops.to_string(),
-        "-w".into(),
-        "800".into(),
-        ip.to_string(),
-    ];
-    let text = command(
-        "tracert.exe",
-        &args,
+    let args = trace_args(address, max_hops);
+    let output = bounded(
         token,
         Instant::now() + Duration::from_millis(u64::from(max_hops) * 2400 + 3000),
+        crate::probes::network_command(crate::probes::NetworkCommand::Trace, &args),
     )
     .await?;
-    let nodes = trace_nodes(&text, ip);
+    if !output.status.success() && cfg!(target_os = "linux") {
+        return Err(crate::probes::command_failure("traceroute", &output));
+    }
+    let text = crate::probes::console_text(&output.stdout);
+    let nodes = trace_nodes(&text, address.ip(), cfg!(target_os = "linux"));
     if nodes.is_empty() {
-        return Err("Трассировка не вернула распознаваемых узлов. Поддерживается числовой вывод Windows RU/EN".into());
+        return Err("Трассировка не вернула распознаваемых узлов".into());
     }
     progress(
         id,
@@ -839,39 +878,39 @@ async fn stability(
     id: &str,
 ) -> Result<Value, String> {
     let name = host(input)?;
-    let ip = if icmp {
-        Some(resolve(&name, 0, token, Instant::now() + Duration::from_secs(4)).await?[0].ip())
+    enum Target {
+        Icmp(String),
+        Https(Url),
+    }
+    let target = if icmp {
+        let address = resolve(&name, 0, token, Instant::now() + Duration::from_secs(4)).await?[0];
+        Target::Icmp(address_host(address))
     } else {
-        None
+        let authority = if name.parse::<std::net::Ipv6Addr>().is_ok() {
+            format!("[{name}]")
+        } else {
+            name.clone()
+        };
+        Target::Https(parse_url(&format!("https://{authority}/"))?)
     };
-    let authority = if name.parse::<std::net::Ipv6Addr>().is_ok() {
-        format!("[{name}]")
-    } else {
-        name.clone()
-    };
-    let url = parse_url(&format!("https://{authority}/"))?;
     let total_deadline = Instant::now() + Duration::from_secs(180);
     let mut samples = Vec::new();
     let mut failures = Vec::new();
+    let mut probe_errors = 0;
     for index in 0..count {
         if token.is_cancelled() || Instant::now() >= total_deadline {
             break;
         }
-        let result = if let Some(ip) = ip {
-            ping(ip, token).await
-        } else {
-            https_latency(
-                &url,
-                token,
-                std::cmp::min(total_deadline, Instant::now() + Duration::from_millis(2200)),
-            )
-            .await
-            .map(Some)
+        let probe_deadline = total_deadline.min(Instant::now() + Duration::from_millis(2200));
+        let result = match &target {
+            Target::Icmp(ip) => bounded(token, probe_deadline, crate::probes::ping(ip, 1200)).await,
+            Target::Https(url) => https_latency(url, token, probe_deadline).await.map(Some),
         };
         if token.is_cancelled() {
             break;
         }
         if let Err(reason) = &result {
+            probe_errors += 1;
             if failures.len() < 3 && !failures.contains(reason) {
                 failures.push(reason.clone());
             }
@@ -893,6 +932,11 @@ async fn stability(
             "ПРОВЕРКА ОТМЕНЕНА".into(),
             "Показаны только завершённые попытки.".into(),
         )
+    } else if icmp && probe_errors > 0 && probe_errors == samples.len() {
+        (
+            "НЕ УДАЛОСЬ ВЫПОЛНИТЬ ICMP-ПРОВЕРКУ".into(),
+            "Подробности системного инструмента указаны ниже.".into(),
+        )
     } else if received == 0 {
         ("ЦЕЛЬ НЕ ОТВЕТИЛА".into(), if icmp {"Нет ICMP-ответов от выбранной цели. ICMP может быть запрещён; это не доказывает отсутствие интернета."} else {"Проверки HTTPS выбранной цели не прошли. Проверь другой узел: ошибка может относиться к цели, сертификату или маршруту."}.into())
     } else if loss > 0.0 {
@@ -904,7 +948,7 @@ async fn stability(
     };
     result["Target"] = json!(name);
     result["Method"] = json!(if icmp {
-        "ICMP, один адрес DNS, Windows RU/EN"
+        "ICMP, один разрешённый адрес"
     } else {
         "HTTPS напрямую: DNS + TCP + проверенный TLS + первый ответ"
     });
@@ -921,7 +965,7 @@ async fn stability(
 async fn speed(seconds: u64, token: &CancellationToken, id: &str) -> Result<Value, String> {
     // Shared by automatic and manual tests, including their idle-latency phase.
     let _speed_permit = speed_permit()?;
-    let latency_url = parse_url("https://1.1.1.1/cdn-cgi/trace")?;
+    let latency_url = parse_url("https://one.one.one.one/cdn-cgi/trace")?;
     let mut idle = Vec::new();
     for _ in 0..3 {
         if token.is_cancelled() {
@@ -1149,22 +1193,35 @@ mod tests {
                 .contains("SECRET")
         );
     }
-    #[test]
-    fn ping_parses_ipv6_and_rejects_unreachable_text() {
-        assert_eq!(ping_time("Reply from ::1: time<1ms"), Some(0.5));
-        assert_eq!(ping_time("Ответ от ::1: время=12мс"), Some(12.0));
-        assert_eq!(
-            ping_time("Reply from 192.168.1.1: Destination host unreachable."),
-            None
-        );
+    #[tokio::test]
+    async fn icmp_resolution_keeps_ipv6_scope() {
+        let host = host("fe80::1%12").unwrap();
+        let socket = resolve(&host, 0, &CancellationToken::new(), Instant::now())
+            .await
+            .unwrap()[0];
+        assert_eq!(address_host(socket), host);
     }
     #[test]
     fn trace_does_not_blame_unanswered_hop() {
-        let nodes = trace_nodes("  1    <1 ms   <1 ms   <1 ms  192.168.1.1\r\n  2     *        *        *     Request timed out.\r\n  3    20 ms   21 ms   22 ms  1.1.1.1", "1.1.1.1".parse().unwrap());
+        let nodes = trace_nodes("  1    <1 ms   <1 ms   <1 ms  192.168.1.1\r\n  2     *        *        *     Request timed out.\r\n  3    20 ms   21 ms   22 ms  1.1.1.1", "1.1.1.1".parse().unwrap(), false);
         assert_eq!(nodes.len(), 3);
         assert_eq!(nodes[1]["Responds"], false);
         assert_eq!(nodes[1]["Rtt"], Value::Null);
         assert_eq!(nodes[2]["Role"], "цель");
+    }
+    #[test]
+    fn linux_trace_keeps_decimal_rtt_and_detects_icmp_errors() {
+        let trace = "traceroute to ::1 (::1), 5 hops max\n 1  fe80::1%eth0  2.150 ms  fe80::2%eth0  20.813 ms  *\n 2  * * *\n 3  ::1  0.036 ms !H  0.041 ms !H";
+        let nodes = trace_nodes(trace, "::1".parse().unwrap(), true);
+        assert_eq!(nodes.len(), 3);
+        assert_eq!(nodes[0]["Ip"], "fe80::1");
+        assert_eq!(nodes[0]["Rtt"], 2.15);
+        assert_eq!(nodes[1]["Responds"], false);
+        assert_ne!(nodes[2]["Role"], "цель");
+        assert!(nodes[2]["Note"].as_str().unwrap().contains("!H"));
+        let reached = trace_nodes(" 1  ::1  0.035 ms  0.045 ms", "::1".parse().unwrap(), true);
+        assert_eq!(reached[0]["Role"], "цель");
+        assert_eq!(reached[0]["Rtt"], 0.04);
     }
     #[tokio::test]
     async fn site_uses_real_http_timing_and_redacts_query() {

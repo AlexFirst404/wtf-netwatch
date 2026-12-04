@@ -171,7 +171,7 @@
                   <ComboBoxItem>60 проб</ComboBoxItem>
                   <ComboBoxItem>150 проб</ComboBoxItem>
                 </ComboBox>
-                <Button Grid.Column="3" x:Name="BtnStab" Content="Проверить" Click="OnStability" ToolTip.Tip="Использует адрес из поля «Разбор по адресу»; если поле пустое — 1.1.1.1. Повторное нажатие отменяет тест."/>
+                <Button Grid.Column="3" x:Name="BtnStab" Content="Проверить" Click="OnStability" ToolTip.Tip="Использует адрес из поля «Разбор по адресу». Если поле пустое, берёт контрольный адрес. Повторное нажатие отменяет тест."/>
               </Grid>
               <TextBlock x:Name="StabVerdict" Classes="h2" Text="не запускалась"/>
               <TextBlock x:Name="StabAdvice" Classes="muted" IsVisible="False"/>
@@ -198,7 +198,7 @@
             <StackPanel Spacing="12">
               <TextBlock Classes="label" Text="РАЗБОР ПО АДРЕСУ"/>
               <WrapPanel>
-                <TextBox x:Name="UrlBox" Width="290" Watermark="сайт или IP для проверки и пинга" Margin="0,0,8,8" ToolTip.Tip="Адрес для сайта, Ping, трассировки и теста стабильности. Для стабильности пустое поле означает 1.1.1.1."/>
+                <TextBox x:Name="UrlBox" Width="290" Watermark="сайт или IP для проверки и пинга" Margin="0,0,8,8" ToolTip.Tip="Адрес для проверки сайта, Ping, трассировки и теста стабильности."/>
                 <Button x:Name="BtnCheckSite" Content="Проверить сайт" Classes="primary" Click="OnCheckSite" Margin="0,0,8,8"/>
                 <Button x:Name="BtnPing" Content="Ping" Click="OnPing" Margin="0,0,8,8"/>
                 <Button x:Name="BtnTrace" Content="Трассировка" Click="OnTrace" Margin="0,0,8,8"/>
@@ -209,7 +209,7 @@
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" Padding="0,0,0,8">
                   <SelectableTextBlock x:Name="ToolOut" Classes="mono" Padding="14"
                                        Foreground="#C3CBD5" TextWrapping="NoWrap"
-                                       Text="Здесь появится результат.&#10;&#10;«Проверить сайт» покажет этапы запроса, TLS и переадресации.&#10;Ping выполнит 10 ICMP-проб. Трассировка проверит путь до цели.&#10;Этот же адрес используется тестом стабильности; пустое поле — 1.1.1.1.&#10;Активная кнопка превращается в «Отмена»."/>
+                                       Text="Здесь появится результат.&#10;&#10;«Проверить сайт» покажет этапы запроса, TLS и переадресации.&#10;Ping выполнит 10 ICMP-проб. Трассировка проверит путь до цели.&#10;Если поле пустое, Ping, трассировка и тест стабильности используют контрольный адрес.&#10;Активная кнопка превращается в «Отмена»."/>
                 </ScrollViewer>
               </Border>
             </StackPanel>
@@ -226,7 +226,7 @@
               <TextBlock Classes="label" Text="ЗАПУСК И ОКНО"/>
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Grid.Column="0" Spacing="2">
-                  <TextBlock Text="Запускать при входе в Windows"/>
+                  <TextBlock Text="Запускать при входе в систему"/>
                   <TextBlock Classes="faint" Text="Программа поднимется сама и свернётся в трей."/>
                 </StackPanel>
                 <ToggleSwitch Grid.Column="1" x:Name="SwAutostart"/>
@@ -248,7 +248,7 @@
           <Border Classes="card">
             <StackPanel Spacing="14">
               <TextBlock Classes="label" Text="УВЕДОМЛЕНИЯ"/>
-              <TextBlock Classes="faint" Text="Плашки рисует сама программа, а не Windows — поэтому они не теряются в центре уведомлений и выглядят как остальной интерфейс."/>
+              <TextBlock Classes="faint" Text="Приложение показывает уведомления в оформлении NetWatch."/>
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Когда связь пропала" VerticalAlignment="Center"/>
                 <ToggleSwitch Grid.Column="1" x:Name="SwNotifyOut"/>

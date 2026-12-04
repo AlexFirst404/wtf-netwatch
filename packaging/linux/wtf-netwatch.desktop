@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=WTF NetWatch
+Comment=Monitor and diagnose network connectivity
+Comment[ru]=Мониторинг и диагностика сетевого подключения
+Exec=wtf-netwatch
+Icon=wtf-netwatch
+Terminal=false
+Categories=Network;Monitor;
+Keywords=Network;DNS;VPN;Ping;

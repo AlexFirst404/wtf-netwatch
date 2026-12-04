@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+#[cfg(target_os = "linux")]
+#[path = "network_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::snapshot;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -30,16 +37,22 @@ pub struct Context {
     pub gateway: String,
     pub route_available: bool,
     pub route_prefix: String,
+    pub route_target: String,
     pub vpn_active: bool,
     pub vpn_tunnel: bool,
     pub vpn_name: String,
     pub proxy_enabled: bool,
     pub proxy_address: String,
+    #[serde(skip)]
+    pub(crate) proxy_endpoint_with_auth: String,
+    #[serde(skip_serializing)]
     pub proxy_bypass: String,
+    pub proxy_source_name: String,
     pub pac_url: String,
     pub wifi_ssid: String,
     pub wifi_bssid: String,
     pub wifi_signal: Option<u32>,
+    pub system_dns: Vec<String>,
 }
 impl Context {
     pub fn dns_servers(&self) -> Vec<String> {
@@ -48,6 +61,11 @@ impl Context {
             .as_ref()
             .map(|a| a.dns.clone())
             .unwrap_or_default();
+        for d in &self.system_dns {
+            if !dns.contains(d) {
+                dns.push(d.clone())
+            }
+        }
         for a in self.adapters.iter().filter(|a| a.up) {
             for d in &a.dns {
                 if !dns.contains(d) {
@@ -65,6 +83,9 @@ impl Context {
     pub fn proxy_endpoint(&self) -> Option<String> {
         if !self.proxy_enabled {
             return None;
+        }
+        if !self.proxy_endpoint_with_auth.is_empty() {
+            return Some(self.proxy_endpoint_with_auth.clone());
         }
         let s = &self.proxy_address;
         let part = if s.contains('=') {
@@ -100,7 +121,39 @@ impl Context {
         }
         Some(result)
     }
+
+    pub fn proxy_source(&self) -> &str {
+        if !self.proxy_source_name.is_empty() {
+            return &self.proxy_source_name;
+        }
+        if cfg!(windows) && self.proxy_enabled {
+            "Windows: явный прокси"
+        } else if cfg!(windows) && !self.pac_url.is_empty() {
+            "Windows: PAC, не выполняется"
+        } else {
+            "Явный прокси не обнаружен"
+        }
+    }
+
+    pub fn proxy_bypasses(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        self.proxy_bypass.split([',', ';']).any(|rule| {
+            let rule = rule.trim().to_ascii_lowercase();
+            if rule == "*" {
+                return true;
+            }
+            if rule == "<local>" {
+                return !host.contains('.') && !host.contains(':');
+            }
+            // Only HTTPS uses these probes. A rule for another port does not apply.
+            let rule = rule.strip_suffix(":443").unwrap_or(&rule);
+            let suffix = rule.trim_start_matches("*.").trim_start_matches('.');
+            !suffix.is_empty()
+                && (host == suffix || host.strip_suffix(suffix).is_some_and(|s| s.ends_with('.')))
+        })
+    }
 }
+#[cfg(any(windows, test))]
 fn looks_tunnel(name: &str, description: &str, kind: u32) -> bool {
     if matches!(kind, 23 | 131) {
         return true;
@@ -123,10 +176,10 @@ fn looks_tunnel(name: &str, description: &str, kind: u32) -> bool {
     .iter()
     .any(|s| tag.contains(s))
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn snapshot() -> Context {
     Context {
-        error: "Нативная конфигурация доступна только в Windows".into(),
+        error: "Снимок сети не поддерживается на этой платформе".into(),
         ..Default::default()
     }
 }
@@ -240,6 +293,7 @@ unsafe fn windows_snapshot() -> Context {
         let mut source = SOCKADDR_INET::default();
         if GetBestRoute2(null(), 0, null(), &dest, 0, &mut route, &mut source) == 0 {
             c.route_available = true;
+            c.route_target = target.into();
             c.exit_ip = socket_text((&source as *const SOCKADDR_INET).cast()).unwrap_or_default();
             c.gateway = if socket_ip((&route.NextHop as *const SOCKADDR_INET).cast())
                 .is_some_and(|x| !x.is_unspecified())

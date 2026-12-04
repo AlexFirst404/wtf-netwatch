@@ -32,16 +32,16 @@ namespace WtfNetWatch
         static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
         {
             if (name != "netwatch_core") return IntPtr.Zero;
-            using var resource = assembly.GetManifestResourceStream("WtfNetWatch.netwatch_core.dll")
-                ?? throw new FileNotFoundException("В сборке отсутствует Rust-ядро. Запустите Build-Exe.bat.");
+            string libraryName = OperatingSystem.IsLinux() ? "libnetwatch_core.so" : "netwatch_core.dll";
+            using var resource = assembly.GetManifestResourceStream("WtfNetWatch." + libraryName)
+                ?? throw new FileNotFoundException("В сборке отсутствует Rust-ядро.");
             using var buffer = new MemoryStream();
             resource.CopyTo(buffer);
             byte[] bytes = buffer.ToArray();
             string hash = Convert.ToHexString(SHA256.HashData(bytes));
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "WtfNetWatch", "native", hash);
+            string dir = Path.Combine(App.NativeCache, hash);
             Directory.CreateDirectory(dir);
-            string dll = Path.Combine(dir, "netwatch_core.dll");
+            string dll = Path.Combine(dir, libraryName);
             bool valid = File.Exists(dll) && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(dll))) == hash;
             if (!valid)
             {

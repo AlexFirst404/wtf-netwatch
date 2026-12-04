@@ -43,9 +43,10 @@ namespace WtfNetWatch.Ui
 
                 Win = new MainWindow();
                 Win.Closed += (_, __) => Shutdown(desktop);
-                BuildTray(desktop);
+                try { BuildTray(desktop); }
+                catch (Exception ex) when (OperatingSystem.IsLinux()) { tray = null; App.LogCrash(ex); }
 
-                if (!StartHidden) Win.Show();
+                if (!StartHidden || !TrayAvailable()) Win.Show();
 
                 // Режим снимка: отрисовать все страницы окна в PNG и выйти.
                 // Нужен, чтобы можно было показать интерфейс, не имея доступа к экрану.
@@ -86,6 +87,7 @@ namespace WtfNetWatch.Ui
         }
 
         static bool shuttingDown;
+        internal static bool TrayAvailable() => tray != null && LinuxDesktop.HasTrayHost();
         static void Shutdown(IClassicDesktopStyleApplicationLifetime desktop)
         {
             if (shuttingDown) return;
@@ -157,10 +159,10 @@ namespace WtfNetWatch.Ui
                 if (sev != lastSev)
                 {
                     lastSev = sev;
-                    tray.Icon = App.Icon(sev);
+                    if (tray != null) tray.Icon = App.Icon(sev);
                     if (Win != null) Win.Icon = App.Icon(sev);
                 }
-                tray.ToolTipText = up ? "WTF NetWatch — " + text : "Связи нет уже " + downFor + " с";
+                if (tray != null) tray.ToolTipText = up ? "WTF NetWatch — " + text : "Связи нет уже " + downFor + " с";
 
                 if (hasPulse && up != lastUp)
                 {

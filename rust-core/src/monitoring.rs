@@ -201,7 +201,7 @@ async fn context() -> Context {
     {
         Ok(Ok(c)) => c,
         _ => Context {
-            error: "Не удалось прочитать конфигурацию Windows за 3 секунды".into(),
+            error: "Не удалось прочитать сетевую конфигурацию за 3 секунды".into(),
             ..Default::default()
         },
     }
@@ -225,23 +225,31 @@ async fn pulse_worker(
         let c = config.read().unwrap_or_else(|e| e.into_inner()).clone();
         let net = context.read().unwrap_or_else(|e| e.into_inner()).clone();
         let probe = async {
-            let first = probes::https("https://1.1.1.1/cdn-cgi/trace", 1600, None, false).await;
+            let (urls, _) = ip_targets(&net);
+            let first = probes::https(urls[0], 1600, None, false).await;
             if first.ok {
                 return (first, vec![]);
             }
-            let second = probes::https("https://8.8.8.8/", 1600, None, false).await;
+            let second = probes::https(urls[1], 1600, None, false).await;
             if second.ok {
                 return (second, vec![first]);
             }
-            // Policy-controlled networks may require an explicit proxy; it is not an outage if that path works.
-            if let Some(proxy) = net.proxy_endpoint() {
+            let mut failed = vec![first, second];
+            // Policy-controlled networks may require a proxy. Honor configured exclusions.
+            if let Some(proxy) = net
+                .proxy_endpoint()
+                .filter(|_| !net.proxy_bypasses("example.com"))
+            {
                 let proxied =
                     probes::https("https://example.com/", 2000, Some(&proxy), false).await;
-                return (proxied, vec![first, second]);
+                if proxied.ok {
+                    return (proxied, failed);
+                }
+                failed.push(proxied);
             }
             // Native IPv6-only connectivity and selective IP filtering need an independent named endpoint.
             let named = probes::https("https://example.com/", 2000, None, false).await;
-            (named, vec![first, second])
+            (named, failed)
         };
         let (p, others) = tokio::select! {_ = token.cancelled()=>break,result=probe=>result};
         if previous_up.is_some_and(|up| up != p.ok) || (previous_up.is_none() && !p.ok) {
@@ -376,6 +384,27 @@ async fn full_worker(
         tokio::select! {_ = token.cancelled()=>break,_=urgent.notified()=>{},_=tokio::time::sleep(wait)=>{}}
     }
 }
+fn ip_targets(c: &Context) -> ([&'static str; 2], [&'static str; 3]) {
+    if c.route_target.contains(':') {
+        (
+            [
+                "https://[2606:4700:4700::1111]/cdn-cgi/trace",
+                "https://[2001:4860:4860::8888]/",
+            ],
+            [
+                "2606:4700:4700::1111",
+                "2001:4860:4860::8888",
+                "2620:fe::fe",
+            ],
+        )
+    } else {
+        (
+            ["https://1.1.1.1/cdn-cgi/trace", "https://8.8.8.8/"],
+            ["1.1.1.1", "8.8.8.8", "77.88.8.8"],
+        )
+    }
+}
+
 async fn full_cycle(c: &Context, cfg: &Config) -> Value {
     let start = Instant::now();
     let dns_servers = c.dns_servers();
@@ -386,8 +415,11 @@ async fn full_cycle(c: &Context, cfg: &Config) -> Value {
         .cloned()
         .unwrap_or_else(|| c.gateway.clone());
     let proxy = c.proxy_endpoint();
+    let (urls, targets) = ip_targets(c);
     let proxy_probe = async {
-        if let Some(proxy) = proxy.as_deref() {
+        if c.proxy_bypasses("example.com") {
+            None
+        } else if let Some(proxy) = proxy.as_deref() {
             Some(probes::https("https://example.com/", 4500, Some(proxy), false).await)
         } else if c.proxy_enabled {
             Some(ProbeResult {
@@ -400,21 +432,21 @@ async fn full_cycle(c: &Context, cfg: &Config) -> Value {
         }
     };
     let (a, b, n1, n2, r1, r2, ds, dg, dp, t1, t2, t3, p1, p2, p3, gw, proxy) = tokio::join!(
-        probes::https("https://1.1.1.1/cdn-cgi/trace", 4500, None, false),
-        probes::https("https://8.8.8.8/", 4500, None, false),
+        probes::https(urls[0], 4500, None, false),
+        probes::https(urls[1], 4500, None, false),
         probes::https("https://example.com/", 4500, None, false),
         probes::https("https://www.microsoft.com/", 4500, None, false),
         probes::resolve("example.com", 2500),
         probes::resolve("www.microsoft.com", 2500),
         probes::dns(&dns_server, "example.com", 1800),
         probes::dns(&gateway, "example.com", 1800),
-        probes::dns("1.1.1.1", "example.com", 1800),
-        probes::tcp("1.1.1.1", 443, 1800),
-        probes::tcp("8.8.8.8", 443, 1800),
-        probes::tcp("77.88.8.8", 443, 1800),
-        probes::icmp("1.1.1.1", 700),
-        probes::icmp("8.8.8.8", 700),
-        probes::icmp("77.88.8.8", 700),
+        probes::dns(targets[0], "example.com", 1800),
+        probes::tcp(targets[0], 443, 1800),
+        probes::tcp(targets[1], 443, 1800),
+        probes::tcp(targets[2], 443, 1800),
+        probes::icmp(targets[0], 700),
+        probes::icmp(targets[1], 700),
+        probes::icmp(targets[2], 700),
         probes::icmp(&gateway, 700),
         proxy_probe
     );
@@ -428,7 +460,6 @@ async fn full_cycle(c: &Context, cfg: &Config) -> Value {
     };
     let verdict = diagnosis::classify(c, &e, cfg.alert_latency_ms);
     let pings = [p1, p2, p3];
-    let labels = ["CF", "GOOG", "YA"];
     let ip = &e.ip[0];
     let trace = |name: &str| {
         ip.body
@@ -457,7 +488,7 @@ async fn full_cycle(c: &Context, cfg: &Config) -> Value {
         "PhysUp":c.link_up(),"LinkMbps":physical.and_then(|a|a.link_mbps),"GwIp":gateway,"GwSrc":"ICMP (отсутствие ответа не доказывает отказ)",
         "GwAlive":if e.gateway.ok{Some(true)}else{None::<bool>},"GwRtt":e.gateway.ms,"GwLoss":if e.gateway.ok{0.}else{100.},
         "WifiSsid":c.wifi_ssid,"WifiBssid":c.wifi_bssid,"WifiSignal":c.wifi_signal,
-        "TcpOkN":e.tcp.iter().filter(|p|p.ok).count(),"TcpMs":e.tcp.iter().filter_map(|p|p.ms).min_by(f64::total_cmp),"TcpDead":e.tcp.iter().enumerate().filter(|(_,p)|!p.ok).map(|(i,_)|labels[i]).collect::<Vec<_>>(),
+        "TcpOkN":e.tcp.iter().filter(|p|p.ok).count(),"TcpMs":e.tcp.iter().filter_map(|p|p.ms).min_by(f64::total_cmp),"TcpDead":e.tcp.iter().zip(targets).filter(|(p,_)|!p.ok).map(|(_,target)|target).collect::<Vec<_>>(),
         "TcpOk":e.tcp.iter().map(|p|p.ok).collect::<Vec<_>>(),"TcpMsEach":e.tcp.iter().map(|p|p.ms).collect::<Vec<_>>(),
         "IcmpTrusted":!c.vpn_tunnel,"InetOkN":pings.iter().filter(|p|p.ok).count(),"InetRtt":pings.iter().filter_map(|p|p.ms).min_by(f64::total_cmp),"InetLoss":100.*pings.iter().filter(|p|!p.ok).count()as f64/3.,
         "PingOk":pings.iter().map(|p|p.ok).collect::<Vec<_>>(),"PingRtt":pings.iter().map(|p|p.ms).collect::<Vec<_>>(),
@@ -467,7 +498,8 @@ async fn full_cycle(c: &Context, cfg: &Config) -> Value {
         "HttpOk":ip.ok,"HttpMs":ip.ms,"HttpStatus":ip.status.unwrap_or(0),"HttpErr":ip.error,"HttpsOkN":all_https.iter().filter(|p|p.ok).count(),"HttpsProbed":all_https.len(),
         "HttpsDead":all_https.iter().filter(|p|!p.ok).map(|p|p.target.clone()).collect::<Vec<_>>(),"Http2Ok":e.ip[1].ok,"Http2Ms":e.ip[1].ms,
         "EgressIp":trace_ip,"Colo":trace_colo,"Warp":trace_warp,"VpnActive":c.vpn_active,"VpnTunnel":c.vpn_tunnel,"VpnName":c.vpn_name,"ExitIf":c.selected.as_ref().map(|a|a.name.as_str()).unwrap_or_default(),
-        "ProxyEnabled":c.proxy_enabled||!c.pac_url.is_empty(),"Proxy":logging::sanitize(&json!({"ProxyAddress":c.proxy_address}))["ProxyAddress"],"ProxySource":if c.proxy_enabled{"Windows: явный прокси"}else if !c.pac_url.is_empty(){"Windows: PAC, не выполняется"}else{"Не настроен в Windows"},
+        "ControlTarget": targets[0],
+        "ProxyEnabled":c.proxy_enabled||!c.pac_url.is_empty(),"Proxy":logging::sanitize(&json!({"ProxyAddress":c.proxy_address}))["ProxyAddress"],"ProxySource":c.proxy_source(),
         "Mtu":0,"AdapterMtu":physical.map(|a|a.mtu),"Note":"MTU пути и первый узел провайдера не выводятся из косвенных признаков. ICMP не определяет доступность самостоятельно.","CycleMs":start.elapsed().as_secs_f64()*1000.
     })
 }

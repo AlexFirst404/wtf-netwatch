@@ -18,7 +18,7 @@ namespace WtfNetWatch
 {
     static class App
     {
-        public const string Version = "4.4";
+        public const string Version = "4.5";
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string RunName = "WTF NetWatch";
 
@@ -28,11 +28,23 @@ namespace WtfNetWatch
         {
             string exe = ExePath();
             Cfg.BaseDir = Path.GetDirectoryName(exe);
+            if (OperatingSystem.IsLinux())
+            {
+                string config = LinuxDesktop.ConfigDirectory;
+                Directory.CreateDirectory(config);
+                Cfg.LogDir = Path.Combine(LinuxDesktop.StateDirectory, "logs");
+                Directory.CreateDirectory(Cfg.LogDir);
+                Settings.FilePath = Path.Combine(config, "settings.ini");
+                return;
+            }
             Cfg.LogDir = PickDir(Path.Combine(Cfg.BaseDir, "logs"),
                                  Path.Combine(Local(), "logs"));
             Settings.FilePath = Path.Combine(
                 Writable(Cfg.BaseDir) ? Cfg.BaseDir : Local(), "settings.ini");
         }
+
+        public static string NativeCache => OperatingSystem.IsLinux()
+            ? Path.Combine(LinuxDesktop.CacheDirectory, "native") : Path.Combine(Local(), "native");
 
         static string Local()
         {
@@ -73,6 +85,8 @@ namespace WtfNetWatch
 
         public static bool IsAutostartOn()
         {
+            if (OperatingSystem.IsLinux()) return LinuxDesktop.IsAutostartOn();
+            if (!OperatingSystem.IsWindows()) return false;
             try
             {
                 using var k = Registry.CurrentUser.OpenSubKey(RunKey);
@@ -83,6 +97,13 @@ namespace WtfNetWatch
 
         public static void SetAutostart(bool on)
         {
+            if (OperatingSystem.IsLinux())
+            {
+                try { LinuxDesktop.SetAutostart(on, ExePath()); }
+                catch (Exception ex) { LogCrash(ex); }
+                return;
+            }
+            if (!OperatingSystem.IsWindows()) return;
             try
             {
                 using var k = Registry.CurrentUser.OpenSubKey(RunKey, true);
@@ -99,7 +120,23 @@ namespace WtfNetWatch
         }
         public static void OpenFolder(string path)
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = true }); } catch { }
+            try
+            {
+                var start = new ProcessStartInfo(OperatingSystem.IsLinux() ? "xdg-open" : "explorer.exe");
+                start.ArgumentList.Add(Path.GetFullPath(path));
+                using var process = Process.Start(start);
+            }
+            catch (Exception ex) { LogCrash(ex); }
+        }
+
+        public static void PlayAlertSound()
+        {
+            try
+            {
+                if (OperatingSystem.IsLinux()) LinuxDesktop.RingBell();
+                else Console.Beep();
+            }
+            catch { }
         }
 
         // Значок в трее рисуем сами — цветная точка на тёмном круге.

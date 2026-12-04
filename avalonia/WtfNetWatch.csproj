@@ -2,13 +2,15 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <LinuxBuild Condition="'$(RuntimeIdentifier)' == 'linux-x64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')))">true</LinuxBuild>
+    <TargetFramework Condition="'$(LinuxBuild)' == 'true'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(LinuxBuild)' != 'true'">net9.0-windows</TargetFramework>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
     <AssemblyName>WTF-NetWatch</AssemblyName>
     <RootNamespace>WtfNetWatch</RootNamespace>
-    <Version>4.4.0</Version>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>4.5.0</Version>
+    <ApplicationManifest Condition="'$(LinuxBuild)' != 'true'">app.manifest</ApplicationManifest>
     <!-- Avalonia сама рисует всё окно, встроенные ресурсы WinForms не нужны -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationIcon></ApplicationIcon>
@@ -46,8 +48,12 @@
     <Compile Include="../src/Report.cs" Link="Core/Report.cs" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <RustLibrary Condition="'$(LinuxBuild)' == 'true'">libnetwatch_core.so</RustLibrary>
+    <RustLibrary Condition="'$(LinuxBuild)' != 'true'">netwatch_core.dll</RustLibrary>
+  </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../rust-core/target/release/netwatch_core.dll" LogicalName="WtfNetWatch.netwatch_core.dll" />
+    <EmbeddedResource Include="../rust-core/target/release/$(RustLibrary)" LogicalName="WtfNetWatch.$(RustLibrary)" />
   </ItemGroup>
   <Target Name="BuildRustCore" BeforeTargets="PrepareForBuild" Condition="'$(SkipRustBuild)' != 'true'">
     <Exec Command="cargo build --locked --release --manifest-path &quot;$(MSBuildProjectDirectory)/../rust-core/Cargo.toml&quot;" />
