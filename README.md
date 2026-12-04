@@ -1,127 +1,54 @@
-# WTF NetWatch
+<div align="center">
+  <img src="packaging/linux/wtf-netwatch.svg" width="72" height="72" alt="Значок WTF NetWatch">
+  <h1>WTF NetWatch</h1>
+  <p><strong>Мониторинг интернета и диагностика сбоев сети</strong></p>
+  <p>
+    <a href="https://github.com/AlexFirst404/wtf-netwatch/actions/workflows/windows.yml"><img src="https://github.com/AlexFirst404/wtf-netwatch/actions/workflows/windows.yml/badge.svg?branch=main" alt="Проверки Windows"></a>
+    <a href="https://github.com/AlexFirst404/wtf-netwatch/actions/workflows/linux.yml"><img src="https://github.com/AlexFirst404/wtf-netwatch/actions/workflows/linux.yml/badge.svg?branch=main" alt="Проверки Linux"></a>
+  </p>
+  <p><a href="#скачать">Скачать</a> · <a href="#возможности">Возможности</a> · <a href="docs/diagnostics.md">Диагностика</a> · <a href="docs/build.md">Сборка</a></p>
+</div>
 
-Графическое приложение для Windows 10/11 и Linux x86_64. Оболочка Avalonia сохраняет оформление, страницы, графики и порядок блоков исходной v4.3. Сетевое ядро и инструменты работают на Rust.
+NetWatch показывает доступность интернета, задержку и историю инцидентов. Если сеть ведёт себя нестабильно, приложение проверяет DNS, HTTPS, маршруты и прокси, сохраняет результаты и подсказывает, что проверить дальше. Интерфейс работает на Avalonia, сетевое ядро написано на Rust.
 
-## Что изменилось
+## Скачать
 
-- Rust выполняет мониторинг, сетевые пробы, диагностику DNS/TCP/TLS/HTTP, определение маршрутов/интерфейсов/VPN/прокси и ручные проверки.
-- Диагноз содержит результаты проверок, степень уверенности и следующий шаг. Отсутствие ICMP, наличие VPN или смена IP сами по себе не доказывают причину сбоя.
-- Прямой путь и доступ через настроенный прокси рассматриваются отдельно. PAC обнаруживается, но скрипт автоматической настройки не исполняется ядром.
-- Ping, traceroute и подробная проверка URL используют адрес из общего поля в «Проверках». Стабильность сохраняет неудачные попытки как пропуски графика.
-- У длительных ручных проверок есть отмена: нажмите ту же кнопку повторно. Одновременно выполняется одна ручная операция; мониторинг работает независимо.
-- Быстрый замер скорости ограничен временем и 25 МиБ. Показывает объём, длительность и задержку без нагрузки/под нагрузкой. При недостатке данных задержка остаётся неизвестной.
-- Структурированный JSONL-журнал дополняет прежние CSV и журнал инцидентов. История в памяти ограничена; подробные записи доступны в файлах с ограничениями по сроку и размеру.
+| Система x86_64 | Файл v4.5 | Установка или запуск |
+| --- | --- | --- |
+| Windows 10/11 | [WTF-NetWatch.exe](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/WTF-NetWatch.exe) | Запустите EXE |
+| Debian 12/13 и Ubuntu 22.04/24.04/26.04 | [.deb](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/wtf-netwatch_4.5.0-1_amd64.deb) | `sudo apt install ./wtf-netwatch_4.5.0-1_amd64.deb` |
+| Arch Linux | [.pkg.tar.zst](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/wtf-netwatch-4.5.0-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./wtf-netwatch-4.5.0-1-x86_64.pkg.tar.zst` |
 
-## Запуск
+После установки на Linux откройте **WTF NetWatch** в меню приложений или выполните `wtf-netwatch`. Для графического окна нужна сессия X11 или XWayland. Значок в трее доступен в окружениях с поддержкой StatusNotifierItem. В готовые сборки уже входят .NET и сетевое ядро.
 
-### Linux
+[Релиз v4.5](https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.5) · [Контрольные суммы SHA-256](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.5/SHA256SUMS) · [Все версии](https://github.com/AlexFirst404/wtf-netwatch/releases)
 
-Скачайте архив `WTF-NetWatch-linux-x64` со страницы успешной сборки [GitHub Actions](https://github.com/AlexFirst404/wtf-netwatch/actions/workflows/linux.yml) и распакуйте его. Пакеты включают .NET и Rust-ядро. Для графического окна нужна сессия X11 или XWayland.
+## Возможности
 
-Debian 12/13 и Ubuntu 22.04/24.04/26.04:
+- **Мониторинг сети.** Лента доступности, графики задержки, уведомления и история инцидентов.
+- **Диагностика подключения.** Проверка DNS, TCP, TLS и HTTP. Контекст сетевых интерфейсов, маршрутов, VPN и настроенного прокси.
+- **Ручные проверки.** Ping, трассировка, разбор URL по этапам, замер стабильности и скорости с оценкой задержки под нагрузкой.
+- **Локальные журналы.** Подробные измерения в JSONL и CSV, экспорт отчёта и настройки срока хранения.
+- **Интеграция с рабочим столом.** Автозапуск, собственные уведомления и системный трей.
 
-```bash
-sudo apt install ./wtf-netwatch_*_amd64.deb
-```
+![Вкладка «Проверки» в NetWatch на Linux с диагностикой сайтов и полем запуска ручных тестов](docs/images/netwatch-linux.png)
 
-Arch Linux:
+## Настройки и журналы
 
-```bash
-sudo pacman -U ./wtf-netwatch-*-x86_64.pkg.tar.zst
-```
+| Система | Настройки | Журналы |
+| --- | --- | --- |
+| Windows | `settings.ini` рядом с EXE | `logs\` рядом с EXE |
+| Linux | `~/.config/wtf-netwatch/settings.ini` | `~/.local/state/wtf-netwatch/logs` |
 
-Откройте **WTF NetWatch** из меню приложений или выполните `wtf-netwatch`. Автозапуск настраивается внутри приложения. Для значка нужен рабочий системный трей с поддержкой StatusNotifierItem. Если трей недоступен, приложение открывает обычное окно.
+На Windows приложение использует `%LOCALAPPDATA%\WtfNetWatch`, если рядом с EXE нет права записи. На Linux пути можно переопределить через `XDG_CONFIG_HOME` и `XDG_STATE_HOME`.
 
-Настройки находятся в `~/.config/wtf-netwatch/settings.ini`, журналы — в `~/.local/state/wtf-netwatch/logs`, извлечённая библиотека ядра — в `~/.cache/wtf-netwatch/native`. Переменные `XDG_CONFIG_HOME`, `XDG_STATE_HOME` и `XDG_CACHE_HOME` переопределяют эти каталоги.
+## Разработка
 
-### Windows
-
-Скачайте собранный `WTF-NetWatch.exe` из артефактов GitHub Actions или соберите его самостоятельно. Для запуска .NET и Rust отдельно устанавливать не нужно.
-
-Настройки и логи размещаются рядом с EXE, если каталог доступен для записи; иначе — в `%LOCALAPPDATA%\WtfNetWatch`. Уже существующий `settings.ini` совместим. Старые параметры веб-панели игнорируются. Автозапуск, трей и уведомления остаются в настройках приложения.
-
-Исходная неизменённая версия сохранена в [релизе v4.3](https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.3) и в истории Git (`55a82d1`).
-
-## Как читать результаты
-
-| Наблюдение | Что можно заключить |
+| Каталог | Содержимое |
 | --- | --- |
-| Роутер не отвечает на ping, но HTTPS проходит | Интернет доступен; ICMP может фильтроваться |
-| TCP проходит, TLS/HTTPS нет | Проблема на более позднем этапе; TLS-ошибка не равна доказанному перехвату |
-| Системный DNS не отвечает, контрольный DNS отвечает | Есть основания проверить системный DNS и настройки VPN/прокси |
-| VPN-интерфейс активен | Контекст маршрута, а не доказанная причина сбоя |
-| У одной цели нет ответов | Не подтверждает общий обрыв интернета |
-| В трассировке есть `*` | Узел не ответил на диагностический пакет; транзитный трафик может проходить |
-| Скачивание медленнее тарифной скорости | Измерена скорость до конкретного сервера при текущей нагрузке |
+| [`rust-core/`](rust-core/) | Мониторинг, сетевые пробы и диагностика |
+| [`avalonia/`](avalonia/) | Окно приложения, трей и уведомления |
+| [`src/`](src/) | Настройки, отчёты и связь интерфейса с ядром |
+| [`packaging/linux/`](packaging/linux/) | Сборка, упаковка и проверка Linux |
 
-TLS проверяет имя и цепочку доверия сертификата через системные библиотеки. HTTP-ответы сервера отделяются от ошибок DNS, TCP и TLS. Результаты прямых проб могут отличаться от поведения браузера с расширениями или собственным DNS.
-
-## Журналы
-
-- `logs/netwatch-core-YYYY-MM-DD.jsonl`: результаты отдельных проб, контекст сети, переходы состояния, ручные проверки и ошибки.
-- `logs/netwatch_YYYY-MM-DD.csv`, `pulse_YYYY-MM-DD.csv`, `incidents_YYYY-MM-DD.log`: совместимые журналы исходной версии.
-- `logs/diag/diagnostics_*.txt`: экспорт текущих результатов и инцидентов через кнопку диагностики.
-- `logs/crash.log`: ошибки оболочки или взаимодействия с ядром.
-
-JSONL ротируется по 8 МиБ, до трёх файлов за день. Настройка хранения применяется к журналам приложения; 0 отключает удаление по возрасту. В памяти хранятся последние 40 000 полных замеров, 86 400 тактов пульса, 2 000 инцидентов и 500 тестов скорости. Накопленные длительности сеанса считаются отдельно по времени наблюдений; сон/приостановка не засчитываются как успешная работа сети.
-
-Пароли, query-параметры и фрагменты URL не включаются в диагностические записи. Сетевые адреса и имена интерфейсов остаются полезной частью диагностики. HTML-отчёт — автономный экспорт файла, не веб-версия приложения; его можно сформировать из CSV прежним `WTF-Report.ps1`.
-
-## Сборка
-
-### Linux x86_64
-
-Для сборки нужны .NET 10 SDK, Rust 1.90 или новее, компилятор и OpenSSL. Для пакетов нужны `dpkg-deb`, `bsdtar`, `zstd` и `readelf`. Опубликованные пакеты собираются на Ubuntu 22.04 для совместимости с glibc 2.35 и новее.
-
-```bash
-sudo apt install build-essential pkg-config libssl-dev dpkg-dev libarchive-tools zstd desktop-file-utils
-bash packaging/linux/build.sh
-```
-
-В `dist/linux/` появятся оба пакета и `SHA256SUMS`. CI устанавливает пакеты в чистые контейнеры Ubuntu, Debian и Arch, проверяет запуск ядра и отрисовку страниц графического окна под Xvfb.
-
-### Windows x64
-
-Требуются .NET 9 SDK, Rust MSVC (rustc 1.90+), Visual Studio Build Tools с C++ и Windows SDK.
-
-```powershell
-.\Build-Exe.bat --no-pause
-```
-
-MSBuild сначала собирает Rust по `Cargo.lock`, затем встраивает `netwatch_core.dll` в единственный EXE. При запуске DLL извлекается в `%LOCALAPPDATA%\WtfNetWatch\native\<SHA256>`; содержимое проверяется по хешу. Никаких фоновых серверов, WebView или обязательного браузера нет.
-
-Для отдельного каталога сборки:
-
-```powershell
-dotnet publish avalonia/WtfNetWatch.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist/candidate
-```
-
-## Проверки
-
-```powershell
-cargo fmt --manifest-path rust-core/Cargo.toml -- --check
-cargo test --locked --manifest-path rust-core/Cargo.toml
-cargo clippy --locked --manifest-path rust-core/Cargo.toml --all-targets -- -D warnings
-cargo build --locked --release --manifest-path rust-core/Cargo.toml
-py tests/core_smoke.py
-```
-
-Rust-тесты проверяют классификацию, тайм-ауты, статистику, редактирование секретов и политику журналов. `core_smoke.py` проверяет реальный C ABI, локальные HTTP/TLS-серверы и traceroute до loopback: этапы, время первого байта, перенаправления, HTTP 503, отказ TCP, недоверенный сертификат и отмену зависшей операции. Интернет для этих тестов не нужен.
-
-Проверка собранного EXE с реальными контрольными запросами:
-
-```powershell
-.\dist\WTF-NetWatch.exe --self-check .\dist\verification\core.json
-```
-
-Для проверки отрисовки всех исходных страниц предусмотрен `--shot <каталог> --shotwait 20 --shotsize 1200 800`. Обычный запуск открывает только нативное окно.
-
-## Устройство проекта
-
-- `rust-core/`: native DLL, пробы, мониторинг, классификация, инструменты, JSONL-журнал.
-- `avalonia/`: сохранённая оболочка Avalonia, окно, трей и уведомления.
-- `src/NativeBridge.cs`, `Collector.cs`: JSON/C ABI и отображение событий Rust в существующие модели интерфейса.
-- `src/Engine.cs`, `Tools*.cs`: модели, ограниченная история для графиков, экспорт и совместимые CSV.
-- `src/Settings.cs`, `Report.cs`: настройки и представление результатов.
-
-Это перенос сетевого ядра на Rust с сохранением интерфейса Avalonia, а не переписывание UI или его дизайна.
+Команды сборки и тестов есть в [инструкции для разработчиков](docs/build.md). Ошибки и предложения можно оставить в [Issues](https://github.com/AlexFirst404/wtf-netwatch/issues). К сообщению об ошибке полезно приложить версию NetWatch, ОС, шаги воспроизведения и нужные строки журнала без личных сетевых данных.
