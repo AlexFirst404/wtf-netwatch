@@ -101,7 +101,6 @@ namespace WtfNetWatch.Ui
                 NavList.Children.Add(b);
                 navs.Add(b);
             }
-            NavWeb.Content = NavContent("external", "В браузере");
             BtnDiagFolder.Content = Row("folder", "Снимки аварий");
             BtnLogsFolder.Content = Row("folder", "Папка с логами");
         }
@@ -481,16 +480,32 @@ namespace WtfNetWatch.Ui
             int h = sec / 3600, mm = (sec % 3600) / 60;
             return mm > 0 ? h + " ч " + mm + " мин" : h + " ч";
         }
-        static string Ms(double? v) => v.HasValue ? (int)v.Value + " мс" : "—";
+        static string Ms(double? v) => v.HasValue ? v.Value.ToString("0.#", Inv) + " мс" : "—";
+
+        static string DiagnosticDetail(Sample sample)
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(sample.Detail)) parts.Add(sample.Detail);
+            string confidence = sample.Confidence switch { "high" => "высокая", "medium" => "средняя", "low" => "низкая", _ => sample.Confidence };
+            if (!string.IsNullOrWhiteSpace(confidence) && !sample.Detail.Contains("Уверенность", StringComparison.OrdinalIgnoreCase))
+                parts.Add("Уверенность в выводе: " + confidence + ".");
+            if (sample.Evidence.HasValue && sample.Evidence.Value.ValueKind == System.Text.Json.JsonValueKind.Array)
+                foreach (var fact in sample.Evidence.Value.EnumerateArray())
+                    if (fact.ValueKind == System.Text.Json.JsonValueKind.String && !string.IsNullOrWhiteSpace(fact.GetString()))
+                        parts.Add(fact.GetString());
+            return string.Join("\n", parts.Distinct(StringComparer.Ordinal));
+        }
 
         void Refresh()
         {
             Sample last = null;
-            int total, okN = 0, badSec = 0, incCount, pulseTicks, pulseDown, downFor = 0;
-            bool up = true; double? pulseMs = null, jitter; string since = "", at = "", mtbf;
+            int total, okN = 0, measuredN = 0, badSec = 0, incCount, downFor = 0, stripSeconds = 0;
+            bool up = true; double? pulseMs = null, jitter; string since = "", at = "", mtbf, pulseMethod = "связь";
+            DateTime? outageStart = null;
+            double downSeconds;
             var strip = new List<bool>();
             var tl = new List<int>();
-            double loss;
+            double? loss;
 
             lock (Store.Lock)
             {
@@ -501,13 +516,17 @@ namespace WtfNetWatch.Ui
                     since = Store.Rows[0].Ts.ToString("HH:mm:ss", Inv);
                     at = last.Ts.ToString("HH:mm:ss", Inv);
                 }
-                foreach (var r in Store.Rows)
+                for (int i = 0; i < Store.Rows.Count; i++)
                 {
+                    var r = Store.Rows[i];
+                    if (r.Verdict == "GAP") continue;
+                    measuredN++;
                     if (r.Sev == 0) { okN++; continue; }
-                    if (r.Verdict != "GAP") badSec += Cfg.FullSeconds;
+                    badSec += Report.SampleSeconds(Store.Rows, i);
                 }
                 incCount = Store.Incidents.Count + (Store.Current != null ? 1 : 0);
-                pulseTicks = Store.PulseTicks; pulseDown = Store.PulseDownTicks;
+                downSeconds = Store.PulseDownSeconds;
+                outageStart = Store.DownSince;
                 jitter = Store.PulseJitter(); mtbf = Store.Mtbf(); loss = Store.RecentLossPct();
                 int take = Math.Min(180, Store.Pulse.Count);
                 for (int i = Store.Pulse.Count - take; i < Store.Pulse.Count; i++) strip.Add(Store.Pulse[i].Up);
@@ -515,7 +534,9 @@ namespace WtfNetWatch.Ui
                 {
                     var lp = Store.Pulse[^1];
                     up = lp.Up; pulseMs = lp.Ms;
-                    if (!lp.Up) for (int i = Store.Pulse.Count - 1; i >= 0 && !Store.Pulse[i].Up; i--) downFor++;
+                    pulseMethod = string.IsNullOrWhiteSpace(lp.Src) ? "связь" : lp.Src;
+                    stripSeconds = Math.Max(0, (int)(lp.Ts - Store.Pulse[Store.Pulse.Count - take].Ts).TotalSeconds);
+                    if (!lp.Up && outageStart.HasValue) downFor = Math.Max(0, (int)(lp.Ts - outageStart.Value).TotalSeconds);
                 }
                 if (total > 1)
                 {
@@ -523,11 +544,16 @@ namespace WtfNetWatch.Ui
                     var bk = new int[B];
                     for (int i = 0; i < B; i++) bk[i] = -1;
                     double span = Math.Max(1, (Store.Rows[^1].Ts - Store.Rows[0].Ts).TotalSeconds);
-                    foreach (var r in Store.Rows)
+                    for (int row = 0; row < Store.Rows.Count; row++)
                     {
+                        var r = Store.Rows[row];
                         int idx = (int)Math.Floor((r.Ts - Store.Rows[0].Ts).TotalSeconds / span * (B - 1));
                         idx = Math.Max(0, Math.Min(B - 1, idx));
-                        if (r.Sev > bk[idx]) bk[idx] = r.Sev;
+                        int duration = Report.SampleSeconds(Store.Rows, row);
+                        int end = (int)Math.Floor((r.Ts.AddSeconds(duration) - Store.Rows[0].Ts).TotalSeconds / span * (B - 1));
+                        end = Math.Max(idx, Math.Min(B - 1, end));
+                        if (r.Verdict != "GAP")
+                            for (int bucket = idx; bucket <= end; bucket++) bk[bucket] = Math.Max(bk[bucket], r.Sev);
                     }
                     tl.AddRange(bk);
                 }
@@ -541,34 +567,39 @@ namespace WtfNetWatch.Ui
             statusStripe.Background = new SolidColorBrush(Palette.Sev(sev));
             if (last != null)
             {
+                bool awaitingDiagnosis = !up && outageStart.HasValue && last.Ts < outageStart.Value;
                 statusCode.Text = "СОСТОЯНИЕ НА " + at + " · " + last.Verdict;
-                statusText.Text = Verdicts.Text(last.Verdict);
+                statusText.Text = awaitingDiagnosis ? "Внешние проверки не проходят" :
+                    !string.IsNullOrWhiteSpace(last.VerdictText) ? last.VerdictText : Verdicts.Text(last.Verdict);
                 statusText.Foreground = new SolidColorBrush(sev == 0 ? Palette.Text : Palette.Sev(sev));
-                statusDetail.Text = last.Detail;
-                statusDetail.IsVisible = !string.IsNullOrEmpty(last.Detail);
-                string fix = last.Sev > 0 ? Verdicts.Fix(last.Verdict) : "";
+                statusDetail.Text = awaitingDiagnosis ? "Обрыв обнаружен пульсом. Причина уточняется; полный замер выше относится к предыдущему состоянию." :
+                    last.Sev == 0 ? $"Успешных прямых HTTPS-проб: {last.HttpsOkN}/{last.HttpsProbed}. Подробности измерений — при наведении." : DiagnosticDetail(last);
+                ToolTip.SetTip(statusDetail, DiagnosticDetail(last));
+                statusDetail.IsVisible = !string.IsNullOrEmpty(statusDetail.Text);
+                string fix = (last.Sev > 0 || last.Verdict == "PROXY_REQUIRED") && !awaitingDiagnosis
+                    ? !string.IsNullOrWhiteSpace(last.Advice) ? last.Advice : Verdicts.Fix(last.Verdict) : "";
                 statusFix.Text = fix;
                 fixBox.IsVisible = fix.Length > 0;
             }
 
             pulseBar.Update(strip);
-            pulseTitle.Text = up ? "Связь есть" : "СВЯЗИ НЕТ УЖЕ " + downFor + " с";
+            pulseTitle.Text = strip.Count == 0 ? "Ожидаем первый замер" : up ? "Проверки связи проходят" : "ПРОВЕРКИ НЕ ПРОХОДЯТ " + downFor + " с";
             pulseTitle.Foreground = new SolidColorBrush(up ? Palette.Ok : Palette.Bad);
             int sd = strip.Count(x => !x);
-            pulseSub.Text = string.Format(Inv, "TLS-рукопожатие за {0} · разброс {1} · за {2} с связь была {3}% времени",
+            pulseSub.Text = string.Format(Inv, "{4}: {0} · разброс {1} · успешных проб {3}% из {2}",
                 Ms(pulseMs), jitter.HasValue ? (int)jitter.Value + " мс" : "—", strip.Count,
-                strip.Count > 0 ? Math.Round(100.0 * (strip.Count - sd) / strip.Count, 1).ToString("0.#", Inv) : "—");
-            pulseFrom.Text = "−" + strip.Count + " с";
+                strip.Count > 0 ? Math.Round(100.0 * (strip.Count - sd) / strip.Count, 1).ToString("0.#", Inv) : "—", pulseMethod);
+            pulseFrom.Text = "−" + stripSeconds + " с";
 
             kpiPanel.Children.Clear();
             foreach (var c in new[]
             {
-                Kpi("норма", total > 0 ? Math.Round(100.0 * okN / total, 1).ToString("0.#", Inv) + "%" : "—"),
+                Kpi("норма", measuredN > 0 ? Math.Round(100.0 * okN / measuredN, 1).ToString("0.#", Inv) + "%" : "—"),
                 Kpi("инцидентов", incCount.ToString(Inv)),
                 Kpi("проблем", Dur(badSec)),
                 Kpi("обрывы", mtbf),
-                Kpi("потери за минуту", loss.ToString("0.#", Inv) + "%"),
-                Kpi("без связи", Dur(pulseDown * Cfg.PulseSeconds)),
+                Kpi("сбои за минуту", loss.HasValue ? loss.Value.ToString("0.#", Inv) + "%" : "—"),
+                Kpi("без связи", Dur((int)downSeconds)),
             }) kpiPanel.Children.Add(c);
 
             tilePanel.Children.Clear();
@@ -576,13 +607,13 @@ namespace WtfNetWatch.Ui
             {
                 bool gw = last.GwAlive ?? false;
                 bool wifi = !string.IsNullOrEmpty(last.WifiSsid);
-                tilePanel.Children.Add(Tile("router", "роутер", gw ? "жив" : "НЕ ОТВЕЧАЕТ",
-                    last.GwIp + " · " + last.GwSrc, gw ? Palette.Ok : Palette.Bad));
+                tilePanel.Children.Add(Tile("router", "роутер", last.GwAlive.HasValue ? gw ? "отвечает" : "НЕ ОТВЕЧАЕТ" : "не проверен",
+                    last.GwIp + " · " + last.GwSrc, !last.GwAlive.HasValue ? Palette.Muted : gw ? Palette.Ok : Palette.Bad));
                 tilePanel.Children.Add(Tile("bolt", "интернет · TCP :443", last.TcpOkN + "/3", "отклик " + Ms(last.TcpMs),
                     last.TcpOkN == 3 ? Palette.Ok : last.TcpOkN > 0 ? Palette.Warn : Palette.Bad));
-                tilePanel.Children.Add(Tile("lock", "сквозной обмен · HTTPS", last.HttpsOkN + "/" + last.HttpsProbed,
+                tilePanel.Children.Add(Tile("lock", "сквозной обмен · HTTPS", last.HttpsProbed > 0 ? last.HttpsOkN + "/" + last.HttpsProbed : "—",
                     "запрос " + Ms(last.HttpMs),
-                    last.HttpsOkN == last.HttpsProbed ? Palette.Ok : last.HttpsOkN > 0 ? Palette.Warn : Palette.Bad));
+                    last.HttpsProbed == 0 ? Palette.Muted : last.HttpsOkN == last.HttpsProbed ? Palette.Ok : last.HttpsOkN > 0 ? Palette.Warn : Palette.Bad));
                 tilePanel.Children.Add(Tile("dns", "DNS", last.ResolverOk ? "имена резолвятся" : "НЕ РЕЗОЛВЯТСЯ",
                     $"система {(last.DnsSysOk ? "+" : "−")} · роутер {(last.DnsGwOk ? "+" : "−")} · 1.1.1.1 {(last.DnsPubOk ? "+" : "−")}",
                     last.ResolverOk ? Palette.Ok : Palette.Bad));
@@ -603,12 +634,12 @@ namespace WtfNetWatch.Ui
                     tilePanel.Children.Add(Tile("ethernet", "Ethernet", last.Iface,
                         last.LinkMbps.HasValue ? "канал " + last.LinkMbps.Value.ToString("0", Inv) + " Мбит/с" : "кабельное подключение",
                         Palette.Ok));
-                tilePanel.Children.Add(Tile("pulse", "пинг · ICMP", last.IcmpTrusted ? "честный" : "врёт, не учитываю",
-                    last.IcmpTrusted ? "метрика качества" : "на ICMP отвечает туннель",
+                tilePanel.Children.Add(Tile("pulse", "пинг · ICMP", last.IcmpTrusted ? "учитывается" : "не учитывается",
+                    last.IcmpTrusted ? "отклик ICMP, не время загрузки сайта" : "фильтрация или туннель; сверяем с TCP/TLS",
                     last.IcmpTrusted ? Palette.Ok : Palette.Muted));
                 if (last.Mtu > 0)
                     tilePanel.Children.Add(Tile("route", "MTU пути", last.Mtu.ToString(Inv),
-                        last.Mtu < 1400 ? "маловат — возможны залипания" : "в норме",
+                        last.Mtu < 1400 ? "снижен; сам по себе не доказывает сбой" : "измерен",
                         last.Mtu < 1400 ? Palette.Warn : Palette.Text));
                 if (Store.LastSpeed.HasValue)
                     tilePanel.Children.Add(Tile("download", "скорость", Store.LastSpeed.Value.ToString("0.##", Inv) + " Мбит/с",
@@ -665,7 +696,7 @@ namespace WtfNetWatch.Ui
 
         void OnPathTrace(object s, RoutedEventArgs e)
         {
-            Busy("Строю путь наружу…", () =>
+            Busy(BtnPathTrace, "Строю путь наружу…", () =>
             {
                 var nodes = Tools2.PathTo("1.1.1.1", 15);
                 var sb = new StringBuilder();
@@ -678,8 +709,8 @@ namespace WtfNetWatch.Ui
                     if (n.Note != "") sb.AppendLine("     " + n.Note);
                 }
                 sb.AppendLine();
-                sb.AppendLine("Пропуски в середине — норма: многие узлы намеренно не отвечают");
-                sb.AppendLine("на трассировку, но трафик через них проходит.");
+                sb.AppendLine("Промежуточный узел может не отвечать на ICMP. Это не доказывает обрыв.");
+                sb.AppendLine("Достижение цели: " + (nodes.Any(n => n.Role == "цель") ? "подтверждено ответом" : "не подтверждено в этой проверке"));
                 Out(sb.ToString());
             });
         }
@@ -797,15 +828,15 @@ namespace WtfNetWatch.Ui
         // ── инциденты ────────────────────────────────────────────────────────
         void RefreshIncidents()
         {
-            List<Incident> incs; int pd;
+            List<Incident> incs; double downSeconds;
             lock (Store.Lock)
             {
                 incs = new List<Incident>(Store.Incidents);
                 if (Store.Current != null) incs.Add(Store.Current);
-                pd = Store.PulseDownTicks;
+                downSeconds = Store.PulseDownSeconds;
             }
             IncSummary.Text = string.Format(Inv, "инцидентов {0} · без связи всего {1} · {2}",
-                incs.Count, Dur(pd * Cfg.PulseSeconds), Store.Mtbf());
+                incs.Count, Dur((int)downSeconds), Store.Mtbf());
 
             var items = new List<Control>();
             for (int i = incs.Count - 1; i >= 0; i--)
@@ -888,36 +919,135 @@ namespace WtfNetWatch.Ui
             if (res.Count == 0) SiteList.Children.Add(Cls(new TextBlock { Text = "Проверка ещё не выполнялась." }, "faint"));
         }
 
-        void Busy(string status, Action work)
+        bool toolRunning;
+        volatile bool toolCancelRequested;
+        bool cancelDispatchPending;
+        Action pendingToolFinish;
+        int toolOperation;
+        Button activeToolButton;
+        object activeToolCaption;
+
+        Button[] ToolButtons() => new[] { BtnPathTrace, BtnSpeed, BtnStab, BtnCheckAll, BtnCheckSite, BtnPing, BtnTrace, BtnDiag };
+
+        bool TryBeginTool(Button owner, string status)
         {
+            if (toolRunning)
+            {
+                if (owner == activeToolButton && !toolCancelRequested)
+                {
+                    toolCancelRequested = true;
+                    owner.Content = "Отмена…";
+                    owner.IsEnabled = false;
+                    ToolStatus.Text = "Останавливаю проверку…";
+                    cancelDispatchPending = true;
+                    // Отмена IPC тоже не должна ждать в потоке интерфейса.
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try { Tools2.CancelActive(); } catch { }
+                        finally
+                        {
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                cancelDispatchPending = false;
+                                var finish = pendingToolFinish;
+                                pendingToolFinish = null;
+                                finish?.Invoke();
+                            });
+                        }
+                    });
+                }
+                return false;
+            }
+            toolRunning = true;
+            toolCancelRequested = false;
+            cancelDispatchPending = false;
+            pendingToolFinish = null;
+            toolOperation++;
+            activeToolButton = owner;
+            activeToolCaption = owner.Content;
+            foreach (var button in ToolButtons()) button.IsEnabled = button == owner;
+            owner.Content = "Отмена";
             ToolStatus.Text = status;
             ToolStatus.IsVisible = true;
+            return true;
+        }
+
+        void RunTool(Action work, Action<string> finished = null)
+        {
+            int operation = toolOperation;
             new Thread(() =>
             {
-                try { work(); }
-                catch (Exception ex) { Out("Ошибка: " + ex.Message); }
-                Dispatcher.UIThread.Post(() => { ToolStatus.IsVisible = false; RefreshSites(); });
-            })
-            { IsBackground = true }.Start();
+                string error = null;
+                try { if (!toolCancelRequested) work(); }
+                catch (OperationCanceledException) { toolCancelRequested = true; }
+                catch (Exception ex) { error = ex.Message; }
+                finally
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (operation != toolOperation) return;
+                        void Finish()
+                        {
+                            try
+                            {
+                                finished?.Invoke(error);
+                                if (toolCancelRequested) ToolOut.Text = "Проверка отменена. Неполные результаты не считаются успешным тестом.";
+                                else if (error != null) ToolOut.Text = "Проверка не завершена: " + error;
+                            }
+                            finally
+                            {
+                                activeToolButton.Content = activeToolCaption;
+                                foreach (var button in ToolButtons()) button.IsEnabled = true;
+                                activeToolButton = null;
+                                toolRunning = false;
+                                ToolStatus.Text = toolCancelRequested ? "Проверка отменена." : error == null ? "" : "Проверка не завершена.";
+                                ToolStatus.IsVisible = toolCancelRequested || error != null;
+                                RefreshSites();
+                            }
+                        }
+                        // Новая проверка не стартует, пока команда отмены старой не отправлена.
+                        if (cancelDispatchPending) pendingToolFinish = Finish;
+                        else Finish();
+                    });
+                }
+            }) { IsBackground = true }.Start();
         }
-        void Out(string text) => Dispatcher.UIThread.Post(() => ToolOut.Text = text);
 
-        void OnCheckAll(object s, RoutedEventArgs e) => Busy("Проверяю сайты…", Collector.CheckAllSites);
+        void PostTool(Action update)
+        {
+            int operation = toolOperation;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (operation == toolOperation && toolRunning && !toolCancelRequested) update();
+            });
+        }
+
+        void Busy(Button owner, string status, Action work)
+        {
+            if (TryBeginTool(owner, status)) RunTool(work);
+        }
+        void Out(string text)
+        {
+            int operation = toolOperation;
+            Dispatcher.UIThread.Post(() => { if (operation == toolOperation) ToolOut.Text = text; });
+        }
+
+        void OnCheckAll(object s, RoutedEventArgs e) => Busy(BtnCheckAll, "Проверяю сайты…", Collector.CheckAllSites);
 
         void OnCheckSite(object s, RoutedEventArgs e)
         {
+            if (toolRunning) { TryBeginTool(BtnCheckSite, ""); return; }
             string u = (UrlBox.Text ?? "").Trim();
             if (u.Length < 3) { Out("Введи адрес сайта."); return; }
-            Busy("Проверяю " + u + " …", () => Out(FormatSiteDetail(Tools2.CheckSiteDetailed(u, 10000))));
+            Busy(BtnCheckSite, "Проверяю " + u + " …", () => Out(FormatSiteDetail(Tools2.CheckSiteDetailed(u, 10000))));
         }
 
         void OnTrace(object s, RoutedEventArgs e)
         {
-            string t = (UrlBox.Text ?? "").Trim();
-            if (t.StartsWith("http")) { try { t = new Uri(t).Host; } catch { } }
-            if (t.Length < 3) t = "1.1.1.1";
-            string target = t;
-            Busy("Трассировка до " + target + " …", () =>
+            if (toolRunning) { TryBeginTool(BtnTrace, ""); return; }
+            string target = ToolTarget();
+            if (target == null) return;
+            Busy(BtnTrace, "Трассировка до " + target + " …", () =>
             {
                 var nodes = Tools2.PathTo(target, 15);
                 var sb = new StringBuilder();
@@ -933,8 +1063,9 @@ namespace WtfNetWatch.Ui
                 var alive = nodes.Where(n => n.Responds && n.Rtt.HasValue).ToList();
                 sb.AppendLine();
                 sb.AppendLine("ИТОГО");
-                sb.AppendLine("  узлов на пути     : " + (nodes.Count - 1));
+                sb.AppendLine("  проверено переходов: " + nodes.Count(n => n.Hop > 0));
                 sb.AppendLine("  ответили          : " + alive.Count);
+                sb.AppendLine("  цель достигнута   : " + (nodes.Any(n => n.Role == "цель") ? "да" : "не подтверждено"));
                 if (alive.Count > 1)
                 {
                     var jumps = new List<string>();
@@ -943,24 +1074,67 @@ namespace WtfNetWatch.Ui
                         double d = alive[i].Rtt.Value - alive[i - 1].Rtt.Value;
                         if (d > 40) jumps.Add("между " + alive[i - 1].Ip + " и " + alive[i].Ip + " (+" + (int)d + " мс)");
                     }
-                    sb.AppendLine("  задержка выросла  : " + (jumps.Count > 0 ? string.Join(", ", jumps) : "равномерно, скачков нет"));
+                    sb.AppendLine("  разница единичных RTT: " + (jumps.Count > 0 ? string.Join(", ", jumps) : "более 40 мс не обнаружена"));
+                    sb.AppendLine("  Ответы разных узлов не измеряют задержку между ними; по одной пробе нельзя найти перегруженный участок.");
                 }
                 sb.AppendLine();
-                sb.AppendLine("Пропуски в середине — норма: часть узлов намеренно не отвечает");
-                sb.AppendLine("на трассировку, но трафик через них проходит.");
+                sb.AppendLine("Промежуточный узел может не отвечать на ICMP. Это не доказывает обрыв;");
+                sb.AppendLine("важно, отвечает ли цель, а также результаты TCP/HTTPS-проверок.");
+                Out(sb.ToString());
+            });
+        }
+
+        string ToolTarget()
+        {
+            string value = (UrlBox.Text ?? "").Trim();
+            if (value.Length == 0) return "1.1.1.1";
+            if (System.Net.IPAddress.TryParse(value, out var address)) return address.ToString();
+            if (Uri.TryCreate(value.Contains("://") ? value : "https://" + value, UriKind.Absolute, out var uri)
+                && (uri.Scheme == "http" || uri.Scheme == "https")
+                && string.IsNullOrEmpty(uri.UserInfo)
+                && Uri.CheckHostName(uri.DnsSafeHost) != UriHostNameType.Unknown)
+                return uri.DnsSafeHost;
+            Out("Введи имя сайта, IP-адрес или HTTP(S)-адрес без логина и пароля. Ping и трассировка используют только имя узла.");
+            return null;
+        }
+
+        void OnPing(object s, RoutedEventArgs e)
+        {
+            if (toolRunning) { TryBeginTool(BtnPing, ""); return; }
+            string target = ToolTarget();
+            if (target == null) return;
+            Busy(BtnPing, "ICMP Ping: " + target + " · 10 проб", () =>
+            {
+                var res = Tools2.Stability(target, 10, true,
+                    (done, all) => PostTool(() => ToolStatus.Text = "ICMP Ping: " + target + " · " + done + "/" + all));
+                if (res.Cancelled) { toolCancelRequested = true; return; }
+                var sb = new StringBuilder();
+                sb.AppendLine("PING: " + target);
+                sb.AppendLine("Метод: " + res.Method);
+                sb.AppendLine(new string('─', 62));
+                for (int i = 0; i < res.Samples.Count; i++)
+                    sb.AppendLine((i + 1).ToString(Inv).PadLeft(3) + ". " + (res.Samples[i].HasValue ? Ms(res.Samples[i]) : "ответа нет / таймаут"));
+                sb.AppendLine();
+                sb.AppendLine("Ответили: " + res.Received + " из " + res.Sent + "; без ответа: " + res.LossPct.ToString("0.#", Inv) + "%");
+                sb.AppendLine("Минимум / среднее / 95% / максимум: " +
+                    (res.Received > 0 ? Ms(res.Min) + " / " + Ms(res.Avg) + " / " + Ms(res.P95) + " / " + Ms(res.Max) : "не измерено"));
+                sb.AppendLine(res.Verdict);
+                sb.AppendLine(res.Advice);
+                if (!string.IsNullOrWhiteSpace(res.Details)) sb.AppendLine(res.Details);
+                sb.AppendLine("ICMP может фильтроваться или обрабатываться VPN. Отсутствие ответа одной цели не доказывает общий обрыв.");
                 Out(sb.ToString());
             });
         }
 
         void OnDiag(object s, RoutedEventArgs e)
         {
-            Busy("Собираю диагностику…", () =>
+            Busy(BtnDiag, "Собираю диагностику…", () =>
             {
                 string f = Tools.ExportDiagnostics();
-                Out("Готово. Файл со всей диагностикой:\r\n\r\n" + f +
-                    "\r\n\r\nИменно его показывают техподдержке: там трассировки, маршруты,\r\n" +
-                    "состояние адаптеров и список всех обрывов за сеанс.");
-                App.OpenFolder(Cfg.LogDir);
+                Out("Диагностика сохранена:\r\n\r\n" + f +
+                    "\r\n\r\nВ файле — последние измерения, факты о подключении и инциденты.\r\n" +
+                    "Результаты ручных проверок находятся в перечисленных JSONL-журналах.");
+                if (!toolCancelRequested) App.OpenFolder(Cfg.LogDir);
             });
         }
 
@@ -997,24 +1171,27 @@ namespace WtfNetWatch.Ui
                 sb.AppendLine("ШИФРОВАНИЕ");
                 sb.AppendLine("  протокол        : " + d.TlsProtocol);
                 if (d.TlsCipher != "") sb.AppendLine("  набор шифров    : " + d.TlsCipher);
-                sb.AppendLine("  сертификат для  : " + d.CertSubject);
-                sb.AppendLine("  кем выдан       : " + d.CertIssuer);
+                if (!string.IsNullOrWhiteSpace(d.CertSubject)) sb.AppendLine("  сертификат для  : " + d.CertSubject);
+                if (!string.IsNullOrWhiteSpace(d.CertIssuer)) sb.AppendLine("  кем выдан       : " + d.CertIssuer);
                 if (d.CertUntil.HasValue)
                 {
                     int days = (int)(d.CertUntil.Value - DateTime.Now).TotalDays;
                     sb.AppendLine("  действует до    : " + d.CertUntil.Value.ToString("dd.MM.yyyy", Inv) +
                                   "  (" + (days >= 0 ? "осталось " + days + " дн." : "ПРОСРОЧЕН") + ")");
                 }
-                sb.AppendLine("  доверие         : " + (d.CertValid ? "в порядке"
-                    : "ПРОБЛЕМА — " + d.CertProblem + "\r\n                    так выглядит подмена сертификата: антивирус,\r\n                    корпоративный прокси или кривой VPN"));
+                sb.AppendLine("  доверие         : " + (d.CertValid ? "сертификат проверен"
+                    : "проверка не пройдена — " + d.CertProblem));
+                if (!d.CertValid) sb.AppendLine("  Проверь срок, имя и цепочку доверия. Ошибка сама по себе не доказывает подмену или вмешательство VPN.");
                 sb.AppendLine();
             }
+            else if (!string.IsNullOrWhiteSpace(d.CertProblem))
+                sb.AppendLine("TLS: " + d.CertProblem + "\n");
 
             if (d.Redirects.Count > 0)
             {
                 sb.AppendLine("ПЕРЕАДРЕСАЦИИ (" + d.Redirects.Count + ")");
                 foreach (var x in d.Redirects) sb.AppendLine("  " + x);
-                sb.AppendLine("  каждая переадресация — это ещё один полный круг до сервера");
+                sb.AppendLine("  Каждая переадресация добавляет отдельный запрос и может увеличить общее время.");
                 sb.AppendLine();
             }
 
@@ -1029,15 +1206,21 @@ namespace WtfNetWatch.Ui
             }
 
             sb.AppendLine("ЧТО ЭТО ЗНАЧИТ");
-            if (!r.Ok) sb.AppendLine("  Сломалось на этапе «" + r.Stage + "»: " + r.Error);
+            if (!r.Ok)
+            {
+                sb.AppendLine("  Проверка остановилась на этапе «" + r.Stage + "»: " + r.Error);
+                sb.AppendLine("  Это результат для указанного адреса, а не доказательство недоступности всего интернета.");
+                if (r.Status > 0) sb.AppendLine("  Сервер вернул HTTP " + r.Status + ": сетевое соединение установлено, но ответ требует проверки.");
+            }
             else
             {
                 var worst = Worst(r);
                 sb.AppendLine("  Больше всего времени занял этап «" + worst + "».");
-                if (worst == "имя → IP (DNS)") sb.AppendLine("  Медленный резолвер. Пропиши DNS вручную (1.1.1.1 / 8.8.8.8).");
-                else if (worst == "рукопожатие TLS") sb.AppendLine("  Долгое шифрование — обычно далёкий сервер или VPN с большим плечом.");
-                else if (worst == "соединение TCP") sb.AppendLine("  Долго устанавливается связь — большое расстояние или потери.");
-                else sb.AppendLine("  Сервер долго думал перед ответом — это уже его сторона.");
+                if (worst == "имя → IP (DNS)") sb.AppendLine("  Сравни повторный запрос и контрольный резолвер: первый запрос мог выполняться без кеша.");
+                else if (worst == "рукопожатие TLS") sb.AppendLine("  На этот этап влияют маршрут, сервер, повторные соединения и VPN. Одного замера недостаточно для причины.");
+                else if (worst == "соединение TCP") sb.AppendLine("  Задержка установки соединения может зависеть от маршрута, фильтрации и повторных попыток.");
+                else sb.AppendLine("  Ожидание первого ответа включает работу сервера и прохождение данных по сети.");
+                sb.AppendLine("  Самый длинный этап не обязательно медленный: сравни абсолютное время и несколько повторных замеров.");
             }
             return sb.ToString();
         }
@@ -1064,85 +1247,99 @@ namespace WtfNetWatch.Ui
         }
 
         // ── скорость ─────────────────────────────────────────────────────────
-        bool speedRunning;
         void OnSpeed(object s, RoutedEventArgs e)
         {
-            if (speedRunning) return;
-            speedRunning = true;
-            BtnSpeed.IsEnabled = false;
+            if (!TryBeginTool(BtnSpeed, "Замер скачивания и задержки под нагрузкой…")) return;
             SpeedBig.Text = "…";
             SpeedVerdict.IsVisible = false;
             SpeedLatencyRow.IsVisible = false;
             SpeedProgress.Value = 0;
+            SpeedChart.Update(new List<Ser>(), null);
             var live = new List<double?>();
 
-            new Thread(() =>
+            RunTool(() =>
             {
                 var res = Tools2.SpeedTest(10, (frac, inst) =>
                 {
+                    if (!double.IsFinite(inst) || inst < 0) return;
                     live.Add(inst);
-                    Dispatcher.UIThread.Post(() =>
+                    var snapshot = live.ToArray();
+                    PostTool(() =>
                     {
-                        SpeedProgress.Value = Math.Min(1, frac);
+                        SpeedProgress.Value = double.IsFinite(frac) ? Math.Clamp(frac, 0, 1) : 0;
                         SpeedBig.Text = inst.ToString("0.#", Inv);
                         var ser = new Ser("Мбит/с", Palette.Ok, true);
-                        ser.Values.AddRange(live);
+                        ser.Values.AddRange(snapshot);
                         SpeedChart.Update(new List<Ser> { ser }, null);
                     });
                 });
-                Dispatcher.UIThread.Post(() =>
+                if (res.Cancelled) { toolCancelRequested = true; return; }
+                PostTool(() =>
                 {
-                    speedRunning = false;
-                    BtnSpeed.IsEnabled = true;
                     SpeedProgress.Value = 1;
-                    SpeedBig.Text = res.Mbps.ToString("0.##", Inv);
-                    SpeedVerdict.Text = res.Verdict;
+                    SpeedBig.Text = res.Bytes > 0 ? res.Mbps.ToString("0.##", Inv) : "—";
+                    SpeedVerdict.Text = res.Verdict + (string.IsNullOrWhiteSpace(res.Details) ? "" : " " + res.Details);
                     SpeedVerdict.IsVisible = true;
-                    SpeedIdle.Text = (int)res.IdleLatency + " мс";
-                    SpeedLoaded.Text = (int)res.LoadedLatency + " мс";
-                    SpeedBloat.Text = "+" + (int)res.Bufferbloat + " мс";
+                    SpeedIdle.Text = Ms(res.IdleLatency);
+                    SpeedLoaded.Text = Ms(res.LoadedLatency);
+                    SpeedBloat.Text = res.Bufferbloat.HasValue
+                        ? (res.Bufferbloat.Value >= 0 ? "+" : "") + (int)res.Bufferbloat.Value + " мс" : "—";
                     SpeedBloat.Foreground = new SolidColorBrush(
-                        res.Bufferbloat > 300 ? Palette.Bad : res.Bufferbloat > 100 ? Palette.Warn : Palette.Ok);
-                    SpeedLatencyRow.IsVisible = true;
-                    lock (Store.Lock)
+                        !res.Bufferbloat.HasValue ? Palette.Muted : res.Bufferbloat > 300 ? Palette.Bad : res.Bufferbloat > 100 ? Palette.Warn : Palette.Ok);
+                    SpeedLatencyRow.IsVisible = res.IdleLatency.HasValue || res.LoadedLatency.HasValue;
+                    if (res.Bytes > 0 && double.IsFinite(res.Mbps)) lock (Store.Lock)
                     {
                         Store.LastSpeed = res.Mbps;
                         Store.Speed.Add(new KeyValuePair<DateTime, double>(DateTime.Now, res.Mbps));
+                        while (Store.Speed.Count > 500) Store.Speed.RemoveAt(0);
                     }
                 });
-            })
-            { IsBackground = true }.Start();
+            }, error =>
+            {
+                if (toolCancelRequested || error != null)
+                {
+                    SpeedBig.Text = "—";
+                    SpeedVerdict.Text = toolCancelRequested ? "Замер отменён. Итоговая скорость не рассчитана." : "Замер не завершён: " + error;
+                    SpeedVerdict.IsVisible = true;
+                    SpeedLatencyRow.IsVisible = false;
+                }
+            });
         }
 
         // ── стабильность ─────────────────────────────────────────────────────
-        bool stabRunning;
         void OnStability(object s, RoutedEventArgs e)
         {
-            if (stabRunning) return;
-            stabRunning = true;
-            BtnStab.IsEnabled = false;
+            if (toolRunning) { TryBeginTool(BtnStab, ""); return; }
+            string target = ToolTarget();
+            if (target == null || !TryBeginTool(BtnStab, "Проверка стабильности: " + target)) return;
             StabProgress.IsVisible = true;
             StabProgress.Value = 0;
-            StabVerdict.Text = "идёт проверка…";
+            StabVerdict.Text = "Проверка: " + target;
+            StabVerdict.Foreground = new SolidColorBrush(Palette.Text);
             StabAdvice.IsVisible = false;
+            StabStats.Children.Clear();
+            StabChart.Update(new List<Ser>(), null);
             int count = StabCount.SelectedIndex switch { 0 => 30, 1 => 60, _ => 150 };
             bool icmp;
             lock (Store.Lock) icmp = Store.Rows.Count > 0 && Store.Rows[^1].IcmpTrusted;
 
-            new Thread(() =>
+            RunTool(() =>
             {
-                var res = Tools2.Stability("1.1.1.1", count, icmp,
-                    (done, all) => Dispatcher.UIThread.Post(() => StabProgress.Value = (double)done / all));
-                Dispatcher.UIThread.Post(() =>
+                var res = Tools2.Stability(target, count, icmp,
+                    (done, all) => PostTool(() =>
+                    {
+                        StabProgress.Value = all > 0 ? Math.Clamp((double)done / all, 0, 1) : 0;
+                        StabVerdict.Text = "Проверка: " + target + " · " + done + "/" + all;
+                    }));
+                if (res.Cancelled) { toolCancelRequested = true; return; }
+                PostTool(() =>
                 {
-                    stabRunning = false;
-                    BtnStab.IsEnabled = true;
-                    StabProgress.IsVisible = false;
                     StabVerdict.Text = res.Verdict;
                     StabVerdict.Foreground = new SolidColorBrush(
                         res.Verdict.StartsWith("СТАБИЛЬНО") ? Palette.Ok :
                         res.Verdict.StartsWith("ПРИЕМЛЕМО") ? Palette.Warn : Palette.Bad);
-                    StabAdvice.Text = res.Advice + "   (метод: " + res.Method + ")";
+                    StabAdvice.Text = target + " · " + res.Method + " · " + res.Received + "/" + res.Sent + " успешных проб. " + res.Advice +
+                        (string.IsNullOrWhiteSpace(res.Details) ? "" : " " + res.Details);
                     StabAdvice.IsVisible = true;
 
                     var ser = new Ser("отклик, мс", Palette.Accent, true);
@@ -1152,16 +1349,25 @@ namespace WtfNetWatch.Ui
                     StabStats.Children.Clear();
                     foreach (var c in new[]
                     {
-                        MiniStat("минимум", (int)res.Min + " мс", Palette.Ok),
-                        MiniStat("среднее", (int)res.Avg + " мс", Palette.Text),
-                        MiniStat("95-й перцентиль", (int)res.P95 + " мс", Palette.Warn),
-                        MiniStat("максимум", (int)res.Max + " мс", Palette.Part),
-                        MiniStat("потери", res.LossPct.ToString("0.#", Inv) + "%",
+                        MiniStat("минимум", res.Received > 0 ? Ms(res.Min) : "—", Palette.Ok),
+                        MiniStat("среднее", res.Received > 0 ? Ms(res.Avg) : "—", Palette.Text),
+                        MiniStat("95-й перцентиль", res.Received > 0 ? Ms(res.P95) : "—", Palette.Warn),
+                        MiniStat("максимум", res.Received > 0 ? Ms(res.Max) : "—", Palette.Part),
+                        MiniStat(icmp ? "без ответа ICMP" : "неуспешные пробы", res.LossPct.ToString("0.#", Inv) + "%",
                                  res.LossPct > 0 ? Palette.Bad : Palette.Ok),
                     }) StabStats.Children.Add(c);
                 });
-            })
-            { IsBackground = true }.Start();
+            }, error =>
+            {
+                StabProgress.IsVisible = false;
+                if (toolCancelRequested || error != null)
+                {
+                    StabVerdict.Text = toolCancelRequested ? "Проверка отменена" : "Проверка не завершена";
+                    StabVerdict.Foreground = new SolidColorBrush(toolCancelRequested ? Palette.Muted : Palette.Bad);
+                    StabAdvice.Text = toolCancelRequested ? "Неполный тест не даёт итоговой оценки стабильности." : error;
+                    StabAdvice.IsVisible = true;
+                }
+            });
         }
 
         static Control MiniStat(string k, string v, Color c)
@@ -1192,7 +1398,6 @@ namespace WtfNetWatch.Ui
             => Toast.Show("Пример уведомления", "Так будет выглядеть сообщение об обрыве или скачке задержки.", 2);
 
         // ── прочее ───────────────────────────────────────────────────────────
-        void OnOpenWeb(object s, RoutedEventArgs e) => App.OpenUrl("http://localhost:" + Web.BoundPort + "/");
         void OnOpenLogs(object s, RoutedEventArgs e) => App.OpenFolder(Cfg.LogDir);
         void OnOpenDiag(object s, RoutedEventArgs e) => App.OpenFolder(System.IO.Path.Combine(Cfg.LogDir, "diag"));
 
@@ -1202,6 +1407,12 @@ namespace WtfNetWatch.Ui
             WindowState = WindowState.Normal;
             Activate();
             Topmost = true; Topmost = false;
+        }
+
+        public void PrepareShutdown()
+        {
+            closingForReal = true;
+            timer?.Stop();
         }
 
         void OnClosing(object sender, WindowClosingEventArgs e)
@@ -1265,12 +1476,10 @@ namespace WtfNetWatch.Ui
             SwNotifyVerdict.IsChecked = s.NotifyOnVerdict;
             SwNotifySite.IsChecked = s.NotifyOnSite;
             SwSound.IsChecked = s.SoundOnOutage;
-            SwWeb.IsChecked = s.WebEnabled;
             SwSites.IsChecked = s.SiteCheckEnabled;
             SwSpeed.IsChecked = s.SpeedTestEnabled;
             NumPulse.Value = s.PulseSeconds;
             NumFull.Value = s.FullSeconds;
-            NumPort.Value = s.Port;
             NumSiteMin.Value = s.SiteCheckMinutes;
             NumSpeedMin.Value = s.SpeedTestMinutes;
             NumKeep.Value = s.LogKeepDays;
@@ -1284,9 +1493,15 @@ namespace WtfNetWatch.Ui
 
         void OnSave(object sender, RoutedEventArgs e)
         {
+            var sites = (SitesBox.Text ?? "")
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
+            if (sites.Count > 64 || sites.Any(x => !Settings.ValidSite(x)))
+            {
+                Flash("Не сохранено: укажите до 64 HTTP(S)-адресов без логина и пароля.");
+                return;
+            }
             var s = App.Cfg2;
-            bool portChanged = s.Port != (int)(NumPort.Value ?? s.Port);
-            bool webChanged = s.WebEnabled != (SwWeb.IsChecked ?? true);
 
             s.StartMinimized = SwStartMin.IsChecked ?? false;
             s.CloseToTray = SwCloseTray.IsChecked ?? true;
@@ -1296,12 +1511,10 @@ namespace WtfNetWatch.Ui
             s.NotifyOnVerdict = SwNotifyVerdict.IsChecked ?? true;
             s.NotifyOnSite = SwNotifySite.IsChecked ?? false;
             s.SoundOnOutage = SwSound.IsChecked ?? false;
-            s.WebEnabled = SwWeb.IsChecked ?? true;
             s.SiteCheckEnabled = SwSites.IsChecked ?? true;
             s.SpeedTestEnabled = SwSpeed.IsChecked ?? false;
             s.PulseSeconds = (int)(NumPulse.Value ?? 1);
             s.FullSeconds = (int)(NumFull.Value ?? 15);
-            s.Port = (int)(NumPort.Value ?? 8777);
             s.SiteCheckMinutes = (int)(NumSiteMin.Value ?? 5);
             s.SpeedTestMinutes = (int)(NumSpeedMin.Value ?? 60);
             s.LogKeepDays = (int)(NumKeep.Value ?? 14);
@@ -1311,23 +1524,13 @@ namespace WtfNetWatch.Ui
             s.AlertLossPct = (int)(NumAlertLoss.Value ?? 20);
             s.NotifyCorner = CbCorner.SelectedIndex switch { 1 => "bl", 2 => "tr", 3 => "tl", _ => "br" };
             s.OverviewOrder = CurrentOrder();
-            s.Sites = (SitesBox.Text ?? "")
-                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(x => x.Trim()).Where(x => x.Length > 3).ToList();
+            s.Sites = sites;
 
             s.Save();
             s.ApplyToCfg();
             App.SetAutostart(SwAutostart.IsChecked ?? false);
 
-            string msg = "Сохранено.";
-            if (portChanged || webChanged)
-            {
-                Web.Stop();
-                if (s.WebEnabled && Web.Start(s.Port)) msg += " Веб-панель: порт " + Web.BoundPort + ".";
-                else if (s.WebEnabled) msg += " Порт занять не удалось.";
-                else msg += " Веб-панель выключена.";
-            }
-            Flash(msg);
+            Flash("Сохранено.");
         }
 
         void Flash(string msg)

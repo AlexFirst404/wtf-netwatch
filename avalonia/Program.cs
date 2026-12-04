@@ -35,7 +35,8 @@ namespace WtfNetWatch.Ui
                 var a = args[i].ToLowerInvariant().TrimStart('-', '/');
                 if (a is "install" or "autostart") { App.SetAutostart(true); return 0; }
                 if (a is "remove" or "uninstall") { App.SetAutostart(false); return 0; }
-                if (a is "tray" or "minimized" or "nobrowser") hidden = true;
+                if (a is "tray" or "minimized") hidden = true;
+                if (a == "self-check" && i + 1 < args.Length) return SelfCheck(args[++i]);
                 if (a == "dragtest") { AvApp.DragTest = true; AvApp.ShotWait = 6; }
                 if (a == "diag")
                 {
@@ -64,22 +65,47 @@ namespace WtfNetWatch.Ui
             AvApp.StartHidden = hidden;
             try
             {
-                // Без явного TLS 1.2/1.3 пробы к современным серверам не проходят.
-                try
-                {
-                    System.Net.ServicePointManager.SecurityProtocol =
-                        (System.Net.SecurityProtocolType)3072 | (System.Net.SecurityProtocolType)12288;
-                }
-                catch { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; }
-                System.Net.ServicePointManager.Expect100Continue = false;
-                System.Net.ServicePointManager.DefaultConnectionLimit = 32;
-
                 return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
             }
             catch (Exception ex)
             {
                 App.LogCrash(ex);
                 return 1;
+            }
+        }
+
+        // Packaging smoke check: exercises embedded DLL extraction, ABI, DTOs and clean shutdown.
+        static int SelfCheck(string outputPath)
+        {
+            outputPath = System.IO.Path.GetFullPath(outputPath);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(outputPath));
+            Cfg.LogDir = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputPath), "self-check-logs");
+            App.Cfg2.SiteCheckEnabled = false;
+            App.Cfg2.SpeedTestEnabled = false;
+            var worker = new Thread(Collector.Run) { IsBackground = true };
+            worker.Start();
+            try
+            {
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                while (elapsed.Elapsed.TotalSeconds < 35)
+                {
+                    lock (Store.Lock)
+                        if (Store.Rows.Count > 0 && (Store.PulseTicks >= 3 || Store.Rows[^1].Verdict == "CORE_ERROR")) break;
+                    Thread.Sleep(100);
+                }
+            }
+            finally { Collector.Stop = true; worker.Join(3000); }
+            lock (Store.Lock)
+            {
+                bool ok = Store.Rows.Count > 0 && Store.PulseTicks > 0 && Store.Rows[^1].Verdict != "CORE_ERROR";
+                string json = System.Text.Json.JsonSerializer.Serialize(new {
+                    ok, samples = Store.Rows.Count, pulses = Store.PulseTicks,
+                    observedSeconds = Store.ObservedSeconds,
+                    last = Store.Rows.Count > 0 ? Store.Rows[^1] : null,
+                    status = Collector.StatusLine
+                }, NativeBridge.Json);
+                System.IO.File.WriteAllText(outputPath, json);
+                return ok ? 0 : 1;
             }
         }
 

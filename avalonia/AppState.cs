@@ -18,7 +18,7 @@ namespace WtfNetWatch
 {
     static class App
     {
-        public const string Version = "4.0";
+        public const string Version = "4.4";
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string RunName = "WTF NetWatch";
 

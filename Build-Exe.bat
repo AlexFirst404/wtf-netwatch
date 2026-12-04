@@ -8,7 +8,13 @@ if errorlevel 1 (
   echo.
   echo   .NET SDK not found. Install .NET 9 SDK from https://dotnet.microsoft.com/download
   echo.
-  pause
+  if /i not "%~1"=="--no-pause" pause
+  exit /b 1
+)
+where cargo >nul 2>&1
+if errorlevel 1 (
+  echo Rust MSVC toolchain not found. Install Rust and Visual Studio C++ Build Tools.
+  if /i not "%~1"=="--no-pause" pause
   exit /b 1
 )
 echo.
@@ -23,10 +29,10 @@ if errorlevel 1 (
   echo   BUILD FAILED
   echo   If the error says the file is in use: close the running WTF-NetWatch.exe first.
   echo.
-  pause
+  if /i not "%~1"=="--no-pause" pause
   exit /b 1
 )
 echo.
 echo   OK: dist\WTF-NetWatch.exe
 echo.
-pause
+if /i not "%~1"=="--no-pause" pause

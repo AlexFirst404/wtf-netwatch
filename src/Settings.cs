@@ -15,7 +15,6 @@ namespace WtfNetWatch
     class Settings
     {
         // ── сеть и опрос
-        public int Port = 8777;
         public int PulseSeconds = 1;
         public int FullSeconds = 15;
         public int HeavyMinutes = 5;
@@ -40,9 +39,6 @@ namespace WtfNetWatch
         public int AlertJitterMs = 300;         // разброс отклика
         public int AlertLossPct = 20;           // потери по пульсу за минуту
 
-        // ── веб-панель
-        public bool WebEnabled = true;
-
         // ── замер скорости
         public bool SpeedTestEnabled = false;
         public int SpeedTestMinutes = 60;
@@ -64,6 +60,15 @@ namespace WtfNetWatch
 
         public static string FilePath;
 
+        public static bool ValidSite(string value)
+        {
+            value = (value ?? "").Trim();
+            if (value.Length == 0 || value.Length > 2048) return false;
+            return Uri.TryCreate(value.Contains("://") ? value : "https://" + value, UriKind.Absolute, out var uri)
+                && (uri.Scheme == "http" || uri.Scheme == "https")
+                && !string.IsNullOrEmpty(uri.Host) && string.IsNullOrEmpty(uri.UserInfo);
+        }
+
         public static Settings Load()
         {
             var s = new Settings();
@@ -82,7 +87,9 @@ namespace WtfNetWatch
                     string v = line.Substring(eq + 1).Trim();
                     switch (k)
                     {
-                        case "port": s.Port = Int(v, s.Port); break;
+                        // Ключи старой веб-панели читаются без ошибок, но больше не используются.
+                        case "port":
+                        case "webenabled": break;
                         case "pulseseconds": s.PulseSeconds = Int(v, s.PulseSeconds); break;
                         case "fullseconds": s.FullSeconds = Int(v, s.FullSeconds); break;
                         case "heavyminutes": s.HeavyMinutes = Int(v, s.HeavyMinutes); break;
@@ -101,7 +108,6 @@ namespace WtfNetWatch
                         case "alertjitterms": s.AlertJitterMs = Int(v, s.AlertJitterMs); break;
                         case "alertlosspct": s.AlertLossPct = Int(v, s.AlertLossPct); break;
                         case "overvieworder": s.OverviewOrder = v; break;
-                        case "webenabled": s.WebEnabled = Bool(v, s.WebEnabled); break;
                         case "speedtestenabled": s.SpeedTestEnabled = Bool(v, s.SpeedTestEnabled); break;
                         case "speedtestminutes": s.SpeedTestMinutes = Int(v, s.SpeedTestMinutes); break;
                         case "sitecheckenabled": s.SiteCheckEnabled = Bool(v, s.SiteCheckEnabled); break;
@@ -125,7 +131,6 @@ namespace WtfNetWatch
                 var sb = new StringBuilder();
                 sb.AppendLine("# WTF NetWatch — настройки. Меняются из программы (вкладка «Настройки»).");
                 sb.AppendLine();
-                sb.AppendLine("port=" + Port.ToString(Cfg.Inv));
                 sb.AppendLine("pulseSeconds=" + PulseSeconds.ToString(Cfg.Inv));
                 sb.AppendLine("fullSeconds=" + FullSeconds.ToString(Cfg.Inv));
                 sb.AppendLine("heavyMinutes=" + HeavyMinutes.ToString(Cfg.Inv));
@@ -149,8 +154,6 @@ namespace WtfNetWatch
                 sb.AppendLine();
                 sb.AppendLine("overviewOrder=" + OverviewOrder);
                 sb.AppendLine();
-                sb.AppendLine("webEnabled=" + B(WebEnabled));
-                sb.AppendLine();
                 sb.AppendLine("speedTestEnabled=" + B(SpeedTestEnabled));
                 sb.AppendLine("speedTestMinutes=" + SpeedTestMinutes.ToString(Cfg.Inv));
                 sb.AppendLine();
@@ -166,7 +169,6 @@ namespace WtfNetWatch
 
         void Clamp()
         {
-            if (Port < 1 || Port > 65500) Port = 8777;
             if (PulseSeconds < 1) PulseSeconds = 1;
             if (PulseSeconds > 60) PulseSeconds = 60;
             if (FullSeconds < 5) FullSeconds = 5;
@@ -189,7 +191,6 @@ namespace WtfNetWatch
         // Настройки, влияющие на сбор, применяем в общую конфигурацию.
         public void ApplyToCfg()
         {
-            Cfg.Port = Port;
             Cfg.PulseSeconds = PulseSeconds;
             Cfg.FullSeconds = FullSeconds;
             Cfg.HeavyMinutes = HeavyMinutes;
