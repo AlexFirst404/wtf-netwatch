@@ -118,6 +118,7 @@ namespace WtfNetWatch
     {
         internal const int MaximumTimeline = 16, MaximumChanges = 24, MaximumDetailedIncidents = 64;
         internal static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
+        const string TimeFormat = "dd.MM.yyyy HH:mm:ss zzz";
 
         static string Limit(string text, int length = 640)
         {
@@ -203,7 +204,7 @@ namespace WtfNetWatch
         {
             if (sample == null) return "Замер не сохранён.";
             var text = new StringBuilder();
-            text.AppendLine(sample.At.ToString("dd.MM.yyyy HH:mm:ss zzz", Cfg.Inv) + " · " + sample.Code + " · " + sample.Title);
+            text.AppendLine(sample.At.ToString(TimeFormat, Cfg.Inv) + " · " + sample.Code + " · " + sample.Title);
             if (sample.CycleMs.HasValue)
                 text.AppendLine("Полная проверка: " + sample.CycleMs.Value.ToString("0.#", Cfg.Inv) + " мс. Время выше — получение результата.");
             text.AppendLine("Уверенность: " + Confidence(sample.Confidence) + ". " + sample.Detail);
@@ -242,10 +243,10 @@ namespace WtfNetWatch
         internal static string Text(Incident incident)
         {
             var text = new StringBuilder("NetWatch — подробности инцидента\n");
-            text.AppendLine("Обнаружен: " + incident.Start.ToString("O", Cfg.Inv));
+            text.AppendLine("Обнаружен: " + incident.Start.ToString(TimeFormat, Cfg.Inv));
             text.AppendLine("Состояние: " + Outcome(incident));
-            if (incident.Latest != null) text.AppendLine("Последний проблемный замер: " + incident.Latest.At.ToString("O", Cfg.Inv));
-            if (!incident.Open) text.AppendLine("Завершён: " + incident.End.ToString("O", Cfg.Inv));
+            if (incident.Latest != null) text.AppendLine("Последний проблемный замер: " + incident.Latest.At.ToString(TimeFormat, Cfg.Inv));
+            if (!incident.Open) text.AppendLine("Завершён: " + incident.End.ToString(TimeFormat, Cfg.Inv));
             text.AppendLine("Наблюдаемая длительность: " + Math.Max(0, incident.Seconds) + " с; проблемных проверок: " + incident.SampleCount);
             text.AppendLine("Основной вывод: " + incident.Verdict + ". " + incident.Detail);
             void Phase(string name, IncidentSnapshot sample) { text.AppendLine("\n" + name); text.AppendLine(SnapshotText(sample)); }

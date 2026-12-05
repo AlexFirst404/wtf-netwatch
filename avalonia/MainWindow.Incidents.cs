@@ -105,7 +105,7 @@ namespace WtfNetWatch.Ui
                 card.Summary.Text = incident.Detail.Length > 320 ? incident.Detail[..320] + "…" : incident.Detail;
                 card.Count.Text = (incident.SampleCount > 0 ? incident.SampleCount + " проблемных проверок" : "Прежняя запись")
                     + (incident.Latest != null ? " · последняя " + incident.Latest.At.ToString("HH:mm:ss", Inv) : "");
-                card.Expander.Header = "Контекст, проверки и хронология";
+                card.Expander.Header = "Подробности";
                 if (card.Expander.IsExpanded) card.Details.Text = IncidentDetails.Text(incident);
                 AutomationProperties.SetName(card.Root, card.Title.Text + ". " + card.Status.Text);
             }
@@ -143,7 +143,7 @@ namespace WtfNetWatch.Ui
             expanded.Children.Add(card.Notice);
             card.Expander = new Expander
             {
-                Header = "Контекст, проверки и хронология", Content = expanded,
+                Header = "Подробности", Content = expanded,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch
             };
             card.Expander.PropertyChanged += (_, change) =>

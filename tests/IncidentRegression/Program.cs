@@ -49,8 +49,9 @@ try
     Store.RecordSample(Sample(60, "OK", 0, healthy));
     Check(Store.Current == null && incident.Outcome == "recovered" && incident.After.At == start.AddSeconds(60), "only a successful measured check confirms recovery");
     Check(incident.After.Probes[0].Ok == true && incident.Before.At < incident.Peak.At && incident.Peak.At < incident.After.At, "before peak and recovery are separate real snapshots");
-    Check(IncidentDetails.Text(incident).Contains("Последний проблемный замер: " + steady.Ts.ToString("O"))
-          && IncidentDetails.Text(incident).Contains("Завершён: " + start.AddSeconds(60).ToString("O")), "export distinguishes the last failure measurement from incident completion");
+    const string displayedTime = "dd.MM.yyyy HH:mm:ss zzz";
+    Check(IncidentDetails.Text(incident).Contains("Последний проблемный замер: " + steady.Ts.ToString(displayedTime, Cfg.Inv))
+          && IncidentDetails.Text(incident).Contains("Завершён: " + start.AddSeconds(60).ToString(displayedTime, Cfg.Inv)), "export distinguishes the last failure measurement from incident completion");
 
     string journal = Directory.GetFiles(fixture, "netwatch-core-*-incidents.jsonl").Single();
     var records = File.ReadAllLines(journal).Select(line => JsonDocument.Parse(line)).ToArray();
