@@ -162,12 +162,27 @@ async fn serve(stream: TcpStream, state: Arc<State>, behavior: Behavior) -> io::
         } else {
             behavior.download_status
         };
-        if upload {
-            state.uploads.fetch_add(1, Ordering::Relaxed);
+        let upload_sequence = if upload {
+            state.uploads.fetch_add(1, Ordering::Relaxed) + 1
         } else {
             state.downloads.fetch_add(1, Ordering::Relaxed);
-        }
+            0
+        };
         if code != 200 {
+            if upload {
+                // Read the finite request before rejecting it. Closing with unread
+                // bytes may produce RST on Windows and hide the HTTP error itself.
+                let mut remaining = length;
+                let mut discarded = [0u8; 4096];
+                while remaining > 0 {
+                    let size = remaining.min(discarded.len());
+                    io.read_exact(&mut discarded[..size]).await?;
+                    remaining -= size;
+                    state
+                        .received_upload
+                        .fetch_add(size as u64, Ordering::Relaxed);
+                }
+            }
             io.get_mut()
                 .write_all(
                     format!(
@@ -218,11 +233,16 @@ async fn serve(stream: TcpStream, state: Arc<State>, behavior: Behavior) -> io::
             remaining -= size;
         }
         if upload {
-            if behavior.unconfirmed_upload_tail
-                && state.confirmed_upload.load(Ordering::Relaxed) >= 448 * 1024
-            {
-                tokio::time::sleep(Duration::from_secs(30)).await;
-                return Ok(());
+            if behavior.unconfirmed_upload_tail {
+                if upload_sequence >= 3 {
+                    // The third finite body has been received, but deliberately
+                    // lacks a response proving acceptance to the client.
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    return Ok(());
+                }
+                // Two confirmed requests form a >3-second measurement window,
+                // independently of OS socket throughput and timer resolution.
+                tokio::time::sleep(Duration::from_millis(1600)).await;
             }
             io.get_mut()
                 .write_all(
@@ -297,8 +317,11 @@ async fn normal_window_keeps_confirmed_upload_complete_with_an_unconfirmed_tail(
         ..Behavior::default()
     })
     .await;
-    f.options.duration = Duration::from_secs(5);
+    f.options.duration = Duration::from_secs(6);
     f.options.upload_limit = MIB;
+    f.options.initial_chunk = 4096;
+    f.options.min_chunk = 4096;
+    f.options.max_chunk = 4096;
     let client = client().unwrap();
     let value = direction(
         &f.options,
@@ -311,7 +334,10 @@ async fn normal_window_keeps_confirmed_upload_complete_with_an_unconfirmed_tail(
     )
     .await;
     assert!(value.attempted > value.bytes, "fixture must leave a tail");
-    assert!(value.bytes >= 448 * 1024);
+    assert_eq!(value.bytes, 2 * 4096);
+    assert_eq!(value.attempted, 3 * 4096);
+    assert_eq!(f.state.uploads.load(Ordering::Relaxed), 3);
+    assert_eq!(f.state.received_upload.load(Ordering::Relaxed), 3 * 4096);
     assert!(
         value.complete,
         "status={} seconds={} bytes={}",
