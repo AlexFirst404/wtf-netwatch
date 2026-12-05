@@ -656,70 +656,6 @@ namespace WtfNetWatch.Ui
             ChExtra.Update(new List<Ser> { jit }, plab);
         }
 
-        // ── инциденты ────────────────────────────────────────────────────────
-        void RefreshIncidents()
-        {
-            List<Incident> incs; double downSeconds;
-            lock (Store.Lock)
-            {
-                incs = new List<Incident>(Store.Incidents);
-                if (Store.Current != null) incs.Add(Store.Current);
-                downSeconds = Store.PulseDownSeconds;
-            }
-            IncSummary.Text = string.Format(Inv, "инцидентов {0} · без связи всего {1} · {2}",
-                incs.Count, Dur((int)downSeconds), Store.Mtbf());
-
-            var items = new List<Control>();
-            for (int i = incs.Count - 1; i >= 0; i--)
-            {
-                var inc = incs[i];
-                string dom = inc.Verdict; int best = -1;
-                foreach (var kv in inc.Mix) if (kv.Value > best) { best = kv.Value; dom = kv.Key; }
-                int sec = inc.Open ? (int)(DateTime.Now - inc.Start).TotalSeconds : inc.Seconds;
-
-                var pill = new Border
-                {
-                    Background = new SolidColorBrush(Palette.Sev(inc.Sev)),
-                    CornerRadius = new CornerRadius(20),
-                    Padding = new Thickness(9, 2),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Child = new TextBlock { Text = dom, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Palette.Bg) }
-                };
-                var head = new WrapPanel();
-                head.Children.Add(pill);
-                head.Children.Add(new TextBlock { Text = "  " + Verdicts.Text(dom), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
-
-                var left = new StackPanel { Spacing = 2, Width = 150 };
-                left.Children.Add(new TextBlock { Text = inc.Start.ToString("dd.MM HH:mm:ss", Inv) + (inc.Open ? "  ●" : ""), FontSize = 12.5 });
-                left.Children.Add(Cls(new TextBlock { Text = Dur(sec) }, "faint"));
-
-                var right = new StackPanel { Spacing = 3 };
-                right.Children.Add(head);
-                if (!string.IsNullOrEmpty(inc.Detail)) right.Children.Add(Cls(new TextBlock { Text = inc.Detail }, "faint"));
-                var fix = Verdicts.Fix(dom);
-                if (!string.IsNullOrEmpty(fix))
-                {
-                    var t = Cls(new TextBlock { Text = fix }, "faint");
-                    t.Opacity = 0.72;
-                    right.Children.Add(t);
-                }
-
-                var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-                Grid.SetColumn(left, 0); Grid.SetColumn(right, 1);
-                grid.Children.Add(left); grid.Children.Add(right);
-                var row = new Border { Child = grid };
-                row.Classes.Add("row");
-                items.Add(row);
-            }
-            if (items.Count == 0)
-                items.Add(Cls(new TextBlock
-                {
-                    Text = "Пока ни одного обрыва. Оставь программу работать — если инет ляжет, он появится здесь.",
-                    Margin = new Thickness(20), TextWrapping = TextWrapping.Wrap
-                }, "muted"));
-            IncList.ItemsSource = items;
-        }
-
         // ── проверки ─────────────────────────────────────────────────────────
         void RefreshSites()
         {
@@ -786,6 +722,7 @@ namespace WtfNetWatch.Ui
             activeToolButton.IsEnabled = false;
             BtnCancelCheck.IsEnabled = false;
             SetToolStatus("Останавливаю проверку…");
+            if (activeToolButton == BtnSpeed) SpeedPhase.Text = "Останавливаю замер…";
             cancelDispatchPending = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
@@ -828,9 +765,9 @@ namespace WtfNetWatch.Ui
             CheckAddressError.IsVisible = false;
             SetToolResult(null);
             SetToolStatus(status);
-            ToolActivity.IsVisible = true;
-            ToolProgress.IsVisible = ToolProgress.IsIndeterminate = true;
-            BtnCancelCheck.IsVisible = canCancel;
+            ToolActivity.IsVisible = owner != BtnSpeed;
+            ToolProgress.IsVisible = ToolProgress.IsIndeterminate = owner != BtnSpeed;
+            BtnCancelCheck.IsVisible = canCancel && owner != BtnSpeed;
             BtnCancelCheck.IsEnabled = true;
             if (owner == BtnPathTrace || owner == BtnDiag) PageChecks.Offset = default;
             return true;
@@ -869,11 +806,12 @@ namespace WtfNetWatch.Ui
                             {
                                 finished?.Invoke(error);
                                 if (toolCancelRequested) SetToolResult(null);
-                                else if (error != null) SetToolResult(error);
+                                else if (error != null && activeToolButton != BtnSpeed) SetToolResult(error);
                             }
                             finally
                             {
-                                SetToolStatus(toolCancelRequested ? "Проверка отменена." : error == null ? "Проверка завершена." : "Проверка не завершена.");
+                                SetToolStatus(activeToolButton == BtnSpeed && checkedSpeed != null ? SpeedOutcome(checkedSpeed) :
+                                    toolCancelRequested ? "Проверка отменена." : error == null ? "Проверка завершена." : "Проверка не завершена.");
                                 activeToolButton.Content = activeToolCaption;
                                 AutomationProperties.SetName(activeToolButton, activeToolName);
                                 foreach (var button in ToolButtons()) button.IsEnabled = true;
@@ -1252,86 +1190,202 @@ namespace WtfNetWatch.Ui
             if (checkedStability != null) DrawStabilityDetails(checkedStability, stabilityIcmp);
         }
 
-        void DrawSpeedChart(IEnumerable<double?> values)
+        static double? SpeedNumber(double? value) => value is double number && double.IsFinite(number) && number >= 0 ? number : null;
+
+        static string SpeedRate(double? value) => SpeedNumber(value)?.ToString("0.##", Inv) ?? "—";
+
+        static string SpeedBytes(long bytes) => bytes >= 1024 * 1024
+            ? (bytes / (1024d * 1024)).ToString("0.#", Inv) + " МиБ"
+            : bytes >= 1024 ? (bytes / 1024d).ToString("0.#", Inv) + " КиБ" : bytes.ToString(Inv) + " Б";
+
+        static string SpeedLatency(string label, double? delay, double? jitter) =>
+            $"{label} {Ms(SpeedNumber(delay))} · джиттер {Ms(SpeedNumber(jitter))}";
+
+        static string SpeedLatencyDelta(double? idle, double? loaded)
         {
-            var series = new Ser("Мбит/с", Palette.Ok, true);
-            series.Values.AddRange(values);
-            SpeedChart.Update(new List<Ser> { series }, null);
-            SpeedChart.IsVisible = series.Values.Count > 0;
+            if (SpeedNumber(idle) is not double baseline || SpeedNumber(loaded) is not double underLoad) return null;
+            return "Изменение задержки относительно замера без нагрузки: " +
+                (underLoad - baseline).ToString("+0.#;-0.#;0", Inv) + " мс.";
+        }
+
+        static string SpeedOutcome(SpeedResult result) => result.Status switch
+        {
+            "completed" => "Замер завершён.",
+            "partial" => "Частичный результат замера.",
+            "cancelled" => "Замер отменён.",
+            _ => "Замер не завершён."
+        };
+
+        static string SpeedDirectionStatus(string status) => status switch
+        {
+            "traffic_limit" => "Достигнут лимит трафика",
+            "cancelled" => "Отменено",
+            "timeout" => "Достигнут предел времени",
+            "http_error" => "Ошибка сервера",
+            "transfer_error" => "Передача прервана",
+            "not_started" => "Не запускалось",
+            "insufficient_data" => "Недостаточно данных",
+            "rate_limited" => "Сервис ограничил запросы",
+            "authorization_required" => "Сервис требует авторизацию",
+            _ => ""
+        };
+
+        void DrawSpeedChart(IReadOnlyCollection<double> download, IReadOnlyCollection<double> upload)
+        {
+            var series = new List<Ser>();
+            if (download.Count >= 2)
+            {
+                var down = new Ser("Скачивание", Palette.Ok, true);
+                down.Values.AddRange(download.Select(value => SpeedNumber(value)));
+                if (upload.Count >= 2) down.Values.AddRange(Enumerable.Repeat<double?>(null, upload.Count + 1));
+                series.Add(down);
+            }
+            if (upload.Count >= 2)
+            {
+                var up = new Ser("Отдача", Palette.Accent, true);
+                if (download.Count >= 2) up.Values.AddRange(Enumerable.Repeat<double?>(null, download.Count + 1));
+                up.Values.AddRange(upload.Select(value => SpeedNumber(value)));
+                series.Add(up);
+            }
+            SpeedChart.Update(series, null);
+            SpeedChart.IsVisible = series.Count > 0;
+        }
+
+        void ShowSpeedTraffic(long download, long upload, long attempted = 0, double? duration = null)
+        {
+            string sent = attempted > upload ? $" ↑ {SpeedBytes(upload)} подтверждено из {SpeedBytes(attempted)}" : $" ↑ {SpeedBytes(upload)}";
+            SpeedTraffic.Text = $"Трафик ↓ {SpeedBytes(download)}  · " + sent +
+                (duration is > 0 ? $"  ·  {duration.Value.ToString("0.#", Inv)} с" : "");
+            string tip = $"Получено {download.ToString(Inv)} Б. Сервер подтвердил приём {upload.ToString(Inv)} Б.";
+            if (attempted > upload) tip += $" Клиент передал в отправку {attempted.ToString(Inv)} Б, часть могла остаться в буфере.";
+            ToolTip.SetTip(SpeedTraffic, tip);
         }
 
         void DrawSpeedDetails(SpeedResult result)
         {
-            SpeedBloat.Foreground = new SolidColorBrush(
-                !result.Bufferbloat.HasValue ? Palette.Muted :
-                result.Bufferbloat > 300 ? Palette.Bad : result.Bufferbloat > 100 ? Palette.Warn : Palette.Ok);
-            DrawSpeedChart(result.Samples.Select(value => (double?)value));
+            SpeedDown.Text = SpeedRate(result.DownloadMbps);
+            SpeedUp.Text = SpeedRate(result.UploadMbps);
+            SpeedIdle.Text = SpeedLatency("Без нагрузки", result.IdleLatency, result.IdleJitter);
+            SpeedDownLatency.Text = SpeedLatency("Под нагрузкой", result.DownloadLatency, result.DownloadJitter);
+            SpeedUpLatency.Text = SpeedLatency("Под нагрузкой", result.UploadLatency, result.UploadJitter);
+            ToolTip.SetTip(SpeedDownLatency, SpeedLatencyDelta(result.IdleLatency, result.DownloadLatency));
+            ToolTip.SetTip(SpeedUpLatency, SpeedLatencyDelta(result.IdleLatency, result.UploadLatency));
+            SpeedDownStatus.Text = SpeedDirectionStatus(result.DownloadStatus);
+            SpeedUpStatus.Text = SpeedDirectionStatus(result.UploadStatus);
+            SpeedDownStatus.IsVisible = !string.IsNullOrWhiteSpace(SpeedDownStatus.Text);
+            SpeedUpStatus.IsVisible = !string.IsNullOrWhiteSpace(SpeedUpStatus.Text);
+            ToolTip.SetTip(SpeedDownStatus, string.IsNullOrWhiteSpace(result.DownloadError) ? null : result.DownloadError);
+            ToolTip.SetTip(SpeedUpStatus, string.IsNullOrWhiteSpace(result.UploadError) ? null : result.UploadError);
+            DrawSpeedChart(result.DownloadSamples ?? new List<double>(), result.UploadSamples ?? new List<double>());
+            ShowSpeedTraffic(result.DownloadBytes, result.UploadBytes, result.UploadAttemptedBytes, SpeedNumber(result.DurationSeconds));
+            SpeedServer.Text = string.Join(" · ", new[] { result.Server, result.Method }.Where(value => !string.IsNullOrWhiteSpace(value)));
+            SpeedServer.IsVisible = SpeedServer.Text.Length > 0;
+            SpeedVerdict.Text = string.IsNullOrWhiteSpace(result.Verdict) ? SpeedOutcome(result) : result.Verdict;
+            SpeedVerdict.IsVisible = true;
+        }
+
+        void UpdateSpeedProgress(SpeedProgress update, List<double> download, List<double> upload)
+        {
+            string phase = update.Phase switch
+            {
+                "latency" => "1 из 3 · Задержка без нагрузки",
+                "download" => "2 из 3 · Скачивание и задержка под нагрузкой",
+                "upload" => "3 из 3 · Отдача и задержка под нагрузкой",
+                _ => "Подготовка замера…"
+            };
+            if (SpeedPhase.Text != phase)
+            {
+                SpeedPhase.Text = phase;
+                SetToolStatus(phase);
+            }
+
+            double? overall = SpeedNumber(update.Fraction);
+            double? current = SpeedNumber(update.PhaseFraction) ?? overall;
+            SpeedProgress.IsIndeterminate = !current.HasValue;
+            ToolProgress.IsIndeterminate = !overall.HasValue;
+            SpeedProgress.Value = Math.Clamp(current ?? 0, 0, 1);
+            ToolProgress.Value = Math.Clamp(overall ?? 0, 0, 1);
+
+            if (update.Phase == "download" && update.DownloadBytes > 0 && SpeedNumber(update.DownloadMbps ?? update.Mbps) is double down)
+            {
+                SpeedDown.Text = SpeedRate(down);
+                download.Add(down);
+            }
+            if (update.Phase == "upload" && update.UploadBytes > 0 && SpeedNumber(update.UploadMbps ?? update.Mbps) is double up)
+            {
+                SpeedUp.Text = SpeedRate(up);
+                upload.Add(up);
+            }
+            DrawSpeedChart(download, upload);
+            ShowSpeedTraffic(update.DownloadBytes, update.UploadBytes, update.UploadAttemptedBytes);
         }
 
         void OnSpeed(object s, RoutedEventArgs e)
         {
-            if (!TryBeginTool(BtnSpeed, "Замер скачивания и задержки под нагрузкой…")) return;
+            if (!TryBeginTool(BtnSpeed, "Подготовка замера скорости…")) return;
             checkedSpeed = null;
-            SpeedResult.IsVisible = true;
-            SpeedBig.Text = "…";
-            SpeedVerdict.IsVisible = false;
-            SpeedLatencyRow.IsVisible = false;
-            SpeedProgress.IsVisible = SpeedProgress.IsIndeterminate = true;
+            SpeedResult.IsVisible = SpeedActivity.IsVisible = true;
+            SpeedProgress.IsIndeterminate = true;
             SpeedProgress.Value = 0;
-            SpeedChart.IsVisible = false;
-            var live = new List<double?>();
+            SpeedPhase.Text = "Подготовка замера…";
+            SpeedDown.Text = SpeedUp.Text = "—";
+            SpeedDownLatency.Text = SpeedUpLatency.Text = SpeedLatency("Под нагрузкой", null, null);
+            ToolTip.SetTip(SpeedDownLatency, null);
+            ToolTip.SetTip(SpeedUpLatency, null);
+            SpeedIdle.Text = SpeedLatency("Без нагрузки", null, null);
+            SpeedServer.Text = "Cloudflare · speed.cloudflare.com";
+            SpeedServer.IsVisible = true;
+            SpeedChart.IsVisible = SpeedVerdict.IsVisible = SpeedActions.IsVisible = false;
+            SpeedDownStatus.IsVisible = SpeedUpStatus.IsVisible = false;
+            SpeedCopyNotice.Text = "";
+            ShowSpeedTraffic(0, 0);
 
-            RunTool(() =>
-            {
-                var res = Tools2.SpeedTest(10, (frac, inst) =>
+            var download = new List<double>();
+            var upload = new List<double>();
+            SpeedResult result = null;
+            RunTool(() => result = Tools2.SpeedTest(12, update => PostTool(() => UpdateSpeedProgress(update, download, upload))),
+                error =>
                 {
-                    if (!double.IsFinite(inst) || inst < 0) return;
-                    live.Add(inst);
-                    var snapshot = live.ToArray();
-                    PostTool(() =>
+                    SpeedActivity.IsVisible = false;
+                    if (result == null)
                     {
-                        double progress = double.IsFinite(frac) ? Math.Clamp(frac, 0, 1) : 0;
-                        SpeedProgress.IsIndeterminate = ToolProgress.IsIndeterminate = false;
-                        SpeedProgress.Value = ToolProgress.Value = progress;
-                        SpeedBig.Text = inst.ToString("0.#", Inv);
-                        DrawSpeedChart(snapshot);
-                    });
-                });
-                if (res.Cancelled) { toolCancelRequested = true; return; }
-                PostTool(() =>
-                {
-                    checkedSpeed = res;
-                    SpeedBig.Text = res.Bytes > 0 ? res.Mbps.ToString("0.##", Inv) : "—";
-                    SpeedVerdict.Text = res.Verdict + (string.IsNullOrWhiteSpace(res.Details) ? "" : " " + res.Details);
-                    SpeedVerdict.IsVisible = true;
-                    SpeedIdle.Text = Ms(res.IdleLatency);
-                    SpeedLoaded.Text = Ms(res.LoadedLatency);
-                    SpeedBloat.Text = res.Bufferbloat.HasValue
-                        ? (res.Bufferbloat.Value >= 0 ? "+" : "") + (int)res.Bufferbloat.Value + " мс" : "—";
-                    SpeedLatencyRow.IsVisible = res.IdleLatency.HasValue || res.LoadedLatency.HasValue;
-                    DrawSpeedDetails(res);
-                    SetToolResult("Скорость скачивания · " + SpeedBig.Text + " Мбит/с\n" +
-                        "Задержка без нагрузки / под нагрузкой · " + SpeedIdle.Text + " / " + SpeedLoaded.Text +
-                        "\nРост задержки · " + SpeedBloat.Text + "\n\n" + SpeedVerdict.Text);
-                    if (res.Bytes > 0 && double.IsFinite(res.Mbps)) lock (Store.Lock)
-                    {
-                        Store.LastSpeed = res.Mbps;
-                        Store.Speed.Add(new KeyValuePair<DateTime, double>(DateTime.Now, res.Mbps));
-                        while (Store.Speed.Count > 500) Store.Speed.RemoveAt(0);
+                        SpeedResult.IsVisible = false;
+                        SpeedVerdict.Text = toolCancelRequested ? "Замер отменён." : "Замер не завершён. " + error;
+                        SpeedVerdict.IsVisible = true;
+                        return;
                     }
+
+                    checkedSpeed = result;
+                    toolCancelRequested = result.Cancelled;
+                    DrawSpeedDetails(result);
+                    SpeedActions.IsVisible = true;
+                    if (result.DownloadComplete && result.DownloadBytes > 0 && SpeedNumber(result.DownloadMbps) is double measured)
+                        lock (Store.Lock)
+                        {
+                            Store.LastSpeed = measured;
+                            Store.Speed.Add(new KeyValuePair<DateTime, double>(DateTime.Now, measured));
+                            while (Store.Speed.Count > 500) Store.Speed.RemoveAt(0);
+                        }
                 });
-            }, error =>
-            {
-                SpeedProgress.IsVisible = false;
-                if (toolCancelRequested || error != null)
-                {
-                    checkedSpeed = null;
-                    SpeedResult.IsVisible = false;
-                    SpeedVerdict.Text = toolCancelRequested ? "Замер отменён. Итоговая скорость не рассчитана." : "Замер не завершён: " + error;
-                    SpeedVerdict.IsVisible = true;
-                    SpeedLatencyRow.IsVisible = false;
-                }
-            });
+        }
+
+        async void OnCopySpeed(object s, RoutedEventArgs e)
+        {
+            var result = checkedSpeed;
+            var clipboard = Clipboard;
+            if (result == null || clipboard == null) return;
+
+            string download = $"Скачивание {SpeedRate(result.DownloadMbps)} Мбит/с · {result.DownloadBytes} Б получено";
+            string upload = $"Отдача {SpeedRate(result.UploadMbps)} Мбит/с · {result.UploadBytes} Б подтверждено";
+            if (result.UploadAttemptedBytes > result.UploadBytes) upload += $", {result.UploadAttemptedBytes} Б передано в отправку";
+            string text = string.Join("\n", new[] { SpeedVerdict.Text, SpeedIdle.Text, download, SpeedDownLatency.Text,
+                SpeedLatencyDelta(result.IdleLatency, result.DownloadLatency), SpeedDownStatus.Text, result.DownloadError,
+                upload, SpeedUpLatency.Text, SpeedLatencyDelta(result.IdleLatency, result.UploadLatency), SpeedUpStatus.Text, result.UploadError,
+                SpeedTraffic.Text, SpeedServer.Text, result.Error, result.Details }.Where(value => !string.IsNullOrWhiteSpace(value)));
+            string notice;
+            try { await clipboard.SetTextAsync(text); notice = "Результат скопирован."; }
+            catch { notice = "Буфер обмена недоступен."; }
+            if (checkedSpeed == result) SpeedCopyNotice.Text = notice;
         }
 
         // ── стабильность ─────────────────────────────────────────────────────

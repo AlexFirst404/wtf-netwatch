@@ -60,6 +60,7 @@ tr:last-child td{border-bottom:none}
 .fix{color:#8b949e;font-size:12.5px;margin-top:3px}.muted{color:#6e7681;font-size:12.5px}
 code{background:#1c2129;padding:1px 6px;border-radius:5px;color:#d2a8ff}
 footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#48515c;font-size:11.5px}
+details{margin-top:10px}summary{cursor:pointer;color:#a9c7ff}pre.incident{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 'Segoe UI',system-ui,sans-serif;margin:12px 0}
 </style></head><body><div class='wrap'>");
                 sb.Append("<h1>Отчёт о сетевом подключении</h1>");
 
@@ -160,7 +161,9 @@ footer{margin-top:34px;padding-top:15px;border-top:1px solid #232b36;color:#4851
                         sb.Append("<tr><td class='nw'>" + inc.Start.ToString("dd.MM HH:mm:ss", Cfg.Inv) + (inc.Open ? " ●" : "") +
                                   "</td><td class='nw'>" + Dur(inc.Open ? (int)(DateTime.Now - inc.Start).TotalSeconds : inc.Seconds) +
                                   "</td><td><span class='pill' style='background:" + col + "'>" + U.Html(dom) + "</span></td><td>" +
-                                  U.Html(Verdicts.Text(dom)) + "<div class='fix'>" + U.Html(inc.Detail) + "</div></td></tr>");
+                                  U.Html(Verdicts.Text(dom)) + "<div class='fix'>" + U.Html(IncidentDetails.Outcome(inc)) + " · " + inc.SampleCount + " проблемных проверок</div>"
+                                  + "<div class='fix'>" + U.Html(inc.Detail) + "</div><details><summary>Контекст, проверки и хронология</summary><pre class='incident'>"
+                                  + U.Html(IncidentDetails.Text(inc)) + "</pre></details></td></tr>");
                     }
                     sb.Append("</table></div>");
                 }

@@ -13,6 +13,8 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -62,13 +64,34 @@ namespace WtfNetWatch
     // ── Результат замера скорости
     class SpeedResult
     {
+        // The background monitor still reads these fields from its lightweight download test.
         public double Mbps;
         public double? IdleLatency, LoadedLatency;
-        public double? Bufferbloat => LoadedLatency - IdleLatency;
         public long Bytes;
         public double Seconds;
-        public List<double> Samples = new List<double>();   // мгновенная скорость
+        public List<double> Samples = new List<double>();
         public string Verdict = "", Details = ""; public bool Cancelled;
+
+        public double? DownloadMbps, UploadMbps, DownloadLatency, UploadLatency;
+        public double? IdleJitter, DownloadJitter, UploadJitter;
+        public long DownloadBytes, UploadBytes, UploadAttemptedBytes, TrafficLimitBytes;
+        public double DownloadSeconds, UploadSeconds, DurationSeconds;
+        public List<double> DownloadSamples = new List<double>(), UploadSamples = new List<double>();
+        public bool Complete, Partial, DownloadComplete, UploadComplete;
+        public string Status = "", DownloadStatus = "", UploadStatus = "", Server = "", Method = "";
+        public string Error = "", DownloadError = "", UploadError = "";
+    }
+
+    class SpeedProgress
+    {
+        public string Phase = "";
+        public double? Fraction, Mbps;
+        [JsonPropertyName("phase_fraction")] public double? PhaseFraction;
+        [JsonPropertyName("download_mbps")] public double? DownloadMbps;
+        [JsonPropertyName("upload_mbps")] public double? UploadMbps;
+        [JsonPropertyName("download_bytes")] public long DownloadBytes;
+        [JsonPropertyName("upload_bytes")] public long UploadBytes;
+        [JsonPropertyName("upload_attempted_bytes")] public long UploadAttemptedBytes;
     }
 
 #pragma warning restore CS0649
@@ -85,11 +108,11 @@ namespace WtfNetWatch
                 if (data.TryGetProperty("sent", out var sent) && data.TryGetProperty("total", out var total))
                     progress?.Invoke(sent.GetInt32(), total.GetInt32());
             });
-        public static SpeedResult SpeedTest(int seconds, Action<double, double> progress)
-            => NativeBridge.Tool<SpeedResult>("speed", new { seconds }, data =>
+        public static SpeedResult SpeedTest(int seconds, Action<SpeedProgress> progress)
+            => NativeBridge.Tool<SpeedResult>("speed", new { seconds, mode = "full" }, data =>
             {
-                if (data.TryGetProperty("fraction", out var fraction) && data.TryGetProperty("mbps", out var mbps))
-                    progress?.Invoke(fraction.GetDouble(), mbps.GetDouble());
+                var update = data.Deserialize<SpeedProgress>(NativeBridge.Json);
+                if (update != null) progress?.Invoke(update);
             });
         public static List<PathNode> CurrentNodes()
         {

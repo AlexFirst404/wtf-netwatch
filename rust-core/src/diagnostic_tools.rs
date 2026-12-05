@@ -26,6 +26,8 @@ const CANCELLED: &str = "Проверка отменена";
 const TIMEOUT: &str = "Истекло общее время ожидания";
 const HEADER_LIMIT: usize = 64 * 1024;
 const SPEED_CAP: u64 = 25 * 1024 * 1024;
+#[path = "speed_test.rs"]
+mod speed_test;
 #[derive(Default)]
 struct Jobs {
     active: HashMap<String, CancellationToken>,
@@ -211,6 +213,9 @@ async fn execute_inner(request: &Value) -> Result<Value, String> {
                 &id,
             )
             .await
+        }
+        "speed" if request["mode"] == "full" => {
+            speed_test::full(number(request, "seconds", 12, 3, 20), &token, &id).await
         }
         "speed" => speed(number(request, "seconds", 10, 3, 30), &token, &id).await,
         _ => Err("Неизвестный инструмент".into()),

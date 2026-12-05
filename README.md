@@ -13,21 +13,22 @@ NetWatch показывает доступность интернета, зад�
 
 ## Скачать
 
-| Система x86_64 | Файл v4.6.0 | Установка или запуск |
+| Система x86_64 | Файл v4.7.0 | Установка или запуск |
 | --- | --- | --- |
-| Windows 10/11 | [WTF-NetWatch.exe](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.6.0/WTF-NetWatch.exe) | Запустите EXE |
-| Debian 12/13 и Ubuntu 22.04/24.04/26.04 | [.deb](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.6.0/wtf-netwatch_4.6.0-1_amd64.deb) | `sudo apt install ./wtf-netwatch_4.6.0-1_amd64.deb` |
-| Arch Linux и CachyOS | [.pkg.tar.zst](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.6.0/wtf-netwatch-4.6.0-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./wtf-netwatch-4.6.0-1-x86_64.pkg.tar.zst` |
+| Windows 10/11 | [WTF-NetWatch.exe](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/WTF-NetWatch.exe) | Запустите EXE |
+| Debian 12/13 и Ubuntu 22.04/24.04/26.04 | [.deb](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/wtf-netwatch_4.7.0-1_amd64.deb) | `sudo apt install ./wtf-netwatch_4.7.0-1_amd64.deb` |
+| Arch Linux и CachyOS | [.pkg.tar.zst](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/wtf-netwatch-4.7.0-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./wtf-netwatch-4.7.0-1-x86_64.pkg.tar.zst` |
 
 После установки на Linux откройте NetWatch в меню приложений или выполните `wtf-netwatch`. Для графического окна нужна сессия X11 или XWayland. Значок в трее доступен в окружениях с поддержкой StatusNotifierItem. В готовые сборки уже входят .NET и сетевое ядро.
 
-[Релиз v4.6.0](https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.6.0) · [Контрольные суммы SHA-256](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.6.0/SHA256SUMS) · [Все версии](https://github.com/AlexFirst404/wtf-netwatch/releases)
+[Релиз v4.7.0](https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.7.0) · [Контрольные суммы SHA-256](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/SHA256SUMS) · [Все версии](https://github.com/AlexFirst404/wtf-netwatch/releases)
 
 ## Возможности
 
 - **Мониторинг сети.** Лента доступности, графики задержки, уведомления и история инцидентов.
+- **Подробности инцидентов.** Хронология, наблюдения до и после сбоя, результаты сетевых проб и контекст маршрута.
 - **Диагностика подключения.** Проверка DNS, TCP, TLS и HTTP. Контекст сетевых интерфейсов, маршрутов, VPN и настроенного прокси.
-- **Ручные проверки.** Ping, трассировка, разбор URL по этапам, замер стабильности и скорости с оценкой задержки под нагрузкой.
+- **Ручные проверки.** Ping, трассировка, разбор URL по этапам, замер стабильности, скачивания и отдачи с задержкой без нагрузки и во время передачи.
 - **Настраиваемый обзор.** Кнопка «Макет» открывает выбор готовой раскладки, слотов и видимости блоков. Нажмите на карточку, чтобы увидеть подробности замера.
 - **Локальные журналы.** Подробные измерения в JSONL и CSV, экспорт отчёта и настройки срока хранения.
 - **Интеграция с рабочим столом.** Автозапуск, собственные уведомления и системный трей.

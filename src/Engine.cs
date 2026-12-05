@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -51,6 +52,7 @@ namespace WtfNetWatch
         public bool ProxyEnabled;
         public string Proxy = "", ProxySource = "";
         public System.Text.Json.JsonElement? Evidence, ProbeResults;
+        public double? CycleMs;
 
         // Отдельные результаты по целям — для CSV
         public bool[] TcpOk = new bool[3]; public double?[] TcpMsEach = new double?[3];
@@ -64,6 +66,201 @@ namespace WtfNetWatch
         public string Verdict = "", Detail = "";
         public bool Open;
         public Dictionary<string, int> Mix = new Dictionary<string, int>();
+        public string Id = Guid.NewGuid().ToString("N");
+        // Empty Outcome identifies summaries created by an older application.
+        public string Outcome = "";
+        public int SampleCount, Revision, OmittedSnapshots, OmittedChanges;
+        public IncidentSnapshot Before, Latest, Peak, After;
+        public List<IncidentSnapshot> Timeline = new();
+        public List<IncidentChange> Changes = new();
+        public bool DetailsExpired;
+
+        public Incident Copy()
+        {
+            var copy = (Incident)MemberwiseClone();
+            copy.Mix = new Dictionary<string, int>(Mix);
+            copy.Timeline = new List<IncidentSnapshot>(Timeline);
+            copy.Changes = new List<IncidentChange>(Changes);
+            return copy;
+        }
+    }
+
+    // Compact immutable projections: retain measured facts without holding every
+    // full Rust event/document alive for the lifetime of an incident.
+    class IncidentSnapshot
+    {
+        public DateTime At;
+        public int Severity, PulseSamples, PulseFailed;
+        public string Code = "", Title = "", Detail = "", Confidence = "", Advice = "";
+        public string Interface = "", LocalIp = "", Gateway = "", ExitInterface = "", Target = "", DnsServer = "", EgressIp = "";
+        public bool VpnDetected, TunnelRoute, IcmpTrusted;
+        public double? CycleMs;
+        public List<string> Evidence = new();
+        public List<IncidentProbe> Probes = new();
+    }
+
+    class IncidentProbe
+    {
+        public string Group = "", Target = "", Method = "", Error = "", Category = "";
+        public bool? Ok;
+        public double? Ms, ElapsedMs;
+        public int? HttpStatus;
+        public List<string> Addresses = new();
+    }
+
+    class IncidentChange
+    {
+        public DateTime At;
+        public string Code = "", Text = "";
+    }
+
+    static class IncidentDetails
+    {
+        internal const int MaximumTimeline = 16, MaximumChanges = 24, MaximumDetailedIncidents = 64;
+        internal static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
+
+        static string Limit(string text, int length = 640)
+        {
+            text ??= "";
+            // Probe URLs are redacted by Rust, and old/manually supplied DTOs
+            // receive the same treatment before being copied or persisted.
+            text = Regex.Replace(text, @"(?i)(?:https?|socks5h?)://[^\s""'<>]+", match =>
+            {
+                if (!Uri.TryCreate(match.Value, UriKind.Absolute, out var uri)) return "[адрес скрыт]";
+                var safe = new UriBuilder(uri) { UserName = "", Password = "", Query = "", Fragment = "" };
+                return safe.Uri.GetLeftPart(UriPartial.Path);
+            });
+            return text.Length <= length ? text : text[..length] + "…";
+        }
+
+        static double? Number(JsonElement item, string name) => item.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+            && double.IsFinite(number) && number >= 0 ? number : null;
+
+        internal static IncidentSnapshot Capture(Sample sample, IReadOnlyList<PulseTick> pulse)
+        {
+            var snapshot = new IncidentSnapshot
+            {
+                At = sample.Ts, Severity = sample.Sev, Code = Limit(sample.Verdict, 80),
+                Title = Limit(string.IsNullOrWhiteSpace(sample.VerdictText) ? Verdicts.Text(sample.Verdict) : sample.VerdictText),
+                Detail = Limit(sample.Detail, 1600), Confidence = Limit(sample.Confidence, 32), Advice = Limit(sample.Advice, 1600),
+                Interface = Limit(sample.Iface, 128), LocalIp = Limit(sample.LocalIp, 128), Gateway = Limit(sample.GwIp, 128),
+                ExitInterface = Limit(sample.ExitIf, 128), Target = Limit(sample.ControlTarget, 128), DnsServer = Limit(sample.DnsSysIp, 128),
+                EgressIp = Limit(sample.EgressIp, 128), VpnDetected = sample.VpnActive, TunnelRoute = sample.VpnTunnel,
+                IcmpTrusted = sample.IcmpTrusted,
+                CycleMs = sample.CycleMs is >= 0 && double.IsFinite(sample.CycleMs.Value) ? sample.CycleMs : null
+            };
+            foreach (var tick in pulse)
+                if (tick.Ts <= sample.Ts && tick.Ts >= sample.Ts.AddSeconds(-60))
+                { snapshot.PulseSamples++; if (!tick.Up) snapshot.PulseFailed++; }
+            if (sample.Evidence is { ValueKind: JsonValueKind.Array } evidence)
+                foreach (var fact in evidence.EnumerateArray().Take(8))
+                    if (fact.ValueKind == JsonValueKind.String) snapshot.Evidence.Add(Limit(fact.GetString()));
+            if (sample.ProbeResults is { ValueKind: JsonValueKind.Object } probes)
+                foreach (var group in probes.EnumerateObject().Take(12))
+                {
+                    var entries = group.Value.ValueKind == JsonValueKind.Array
+                        ? group.Value.EnumerateArray().Take(6).ToArray() : new[] { group.Value };
+                    foreach (var entry in entries)
+                    {
+                        if (entry.ValueKind != JsonValueKind.Object || snapshot.Probes.Count >= 24) continue;
+                        string Field(string name, int maximum = 320) => entry.TryGetProperty(name, out var value)
+                            && value.ValueKind == JsonValueKind.String ? Limit(value.GetString(), maximum) : "";
+                        var result = new IncidentProbe
+                        {
+                            Group = Limit(group.Name, 80), Target = Field("Target"), Method = Field("Method", 80), Error = Field("Error"), Category = Field("Category", 80),
+                            Ms = Number(entry, "Ms"), ElapsedMs = Number(entry, "ElapsedMs"),
+                            Ok = entry.TryGetProperty("Ok", out var ok) ? ok.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null } : null,
+                            HttpStatus = Number(entry, "Status") is double status && status is >= 100 and <= 599 ? (int)status : null
+                        };
+                        if (entry.TryGetProperty("Addresses", out var addresses) && addresses.ValueKind == JsonValueKind.Array)
+                            foreach (var address in addresses.EnumerateArray().Take(8))
+                                if (address.ValueKind == JsonValueKind.String) result.Addresses.Add(Limit(address.GetString(), 128));
+                        snapshot.Probes.Add(result);
+                    }
+                }
+            return snapshot;
+        }
+
+        internal static string Outcome(Incident incident) => incident.Open ? "Продолжается"
+            : incident.Outcome switch
+            {
+                "recovered" => "Восстановление подтверждено", "gap" => "Наблюдение прервано",
+                "stopped" => "Сбор остановлен", _ => "Завершён · прежняя запись"
+            };
+
+        internal static string Confidence(string value) => value switch
+        { "high" => "высокая", "medium" => "средняя", "low" => "ограниченная", _ => "не указана" };
+
+        internal static string GroupName(string value) => value switch
+        {
+            "HttpsByIp" => "HTTPS по IP", "HttpsByName" => "HTTPS по имени", "SystemDns" => "Системный DNS",
+            "ConfiguredDns" => "DNS интерфейса", "RouterDns" => "DNS роутера", "PublicDns" => "Публичный DNS",
+            "Tcp" => "TCP", "Icmp" => "ICMP", "Gateway" => "Роутер / ICMP", "Proxy" => "HTTPS через прокси", _ => value
+        };
+
+        internal static string SnapshotText(IncidentSnapshot sample)
+        {
+            if (sample == null) return "Замер не сохранён.";
+            var text = new StringBuilder();
+            text.AppendLine(sample.At.ToString("dd.MM.yyyy HH:mm:ss zzz", Cfg.Inv) + " · " + sample.Code + " · " + sample.Title);
+            if (sample.CycleMs.HasValue)
+                text.AppendLine("Полная проверка: " + sample.CycleMs.Value.ToString("0.#", Cfg.Inv) + " мс. Время выше — получение результата.");
+            text.AppendLine("Уверенность: " + Confidence(sample.Confidence) + ". " + sample.Detail);
+            if (!string.IsNullOrWhiteSpace(sample.Interface)) text.AppendLine("Интерфейс: " + sample.Interface + " · IP " + sample.LocalIp);
+            text.AppendLine("Контрольный маршрут: " + (string.IsNullOrWhiteSpace(sample.ExitInterface) ? "не получен" : sample.ExitInterface + " → " + sample.Target));
+            if (!string.IsNullOrWhiteSpace(sample.Gateway)) text.AppendLine("Шлюз: " + sample.Gateway);
+            if (!string.IsNullOrWhiteSpace(sample.ExitInterface))
+                text.AppendLine("Туннель: " + (sample.VpnDetected ? "обнаружен" : "не обнаружен") + "; контрольный маршрут " + (sample.TunnelRoute ? "через туннель" : "идёт напрямую") + ".");
+            if (!string.IsNullOrWhiteSpace(sample.EgressIp)) text.AppendLine("Внешний IP: " + sample.EgressIp);
+            if (!string.IsNullOrWhiteSpace(sample.DnsServer)) text.AppendLine("DNS интерфейса: " + sample.DnsServer);
+            if (sample.PulseSamples > 0)
+                text.AppendLine("Пульс за предшествующую минуту: " + sample.PulseFailed + " неуспешных из " + sample.PulseSamples + " проб (" +
+                    (100d * sample.PulseFailed / sample.PulseSamples).ToString("0.#", Cfg.Inv) + "% неуспешных контрольных проб).");
+            else text.AppendLine("Пульс до этого замера не сохранён.");
+            foreach (var fact in sample.Evidence) text.AppendLine("• " + fact);
+            if (sample.Probes.Count == 0) text.AppendLine("Подробные результаты отдельных проб в этой записи отсутствуют.");
+            foreach (var probe in sample.Probes)
+            {
+                text.Append(GroupName(probe.Group)).Append(" · ").Append(probe.Target).Append(": ")
+                    .Append(probe.Category is "input" or "configuration" ? "ошибка подготовки" : probe.Ok == true ? "успешно" : probe.Ok == false ? "неуспешно" : "результат не указан");
+                if (!string.IsNullOrWhiteSpace(probe.Method)) text.Append(" · ").Append(probe.Method);
+                if (probe.HttpStatus.HasValue) text.Append(" · HTTP ").Append(probe.HttpStatus);
+                if (probe.Ms.HasValue) text.Append(" · отклик ").Append(probe.Ms.Value.ToString("0.#", Cfg.Inv)).Append(" мс");
+                if (probe.ElapsedMs.HasValue) text.Append(" · заняло ").Append(probe.ElapsedMs.Value.ToString("0.#", Cfg.Inv)).Append(" мс");
+                if (!string.IsNullOrWhiteSpace(probe.Error)) text.Append(" · ").Append(probe.Error);
+                if (!string.IsNullOrWhiteSpace(probe.Category)) text.Append(" [").Append(probe.Category).Append(']');
+                if (probe.Addresses.Count > 0) text.Append(" · адреса: ").Append(string.Join(", ", probe.Addresses));
+                text.AppendLine();
+            }
+            if (sample.Probes.Any(p => p.Group is "Icmp" or "Gateway"))
+                text.AppendLine("Отсутствие ответа ICMP само по себе не доказывает обрыв" + (sample.IcmpTrusted ? "." : "; через туннель ICMP не определяет доступность.") );
+            if (!string.IsNullOrWhiteSpace(sample.Advice)) text.AppendLine("Рекомендация: " + sample.Advice);
+            return text.ToString().TrimEnd();
+        }
+
+        internal static string Text(Incident incident)
+        {
+            var text = new StringBuilder("NetWatch — подробности инцидента\n");
+            text.AppendLine("Обнаружен: " + incident.Start.ToString("O", Cfg.Inv));
+            text.AppendLine("Состояние: " + Outcome(incident));
+            if (incident.Latest != null) text.AppendLine("Последний проблемный замер: " + incident.Latest.At.ToString("O", Cfg.Inv));
+            if (!incident.Open) text.AppendLine("Завершён: " + incident.End.ToString("O", Cfg.Inv));
+            text.AppendLine("Наблюдаемая длительность: " + Math.Max(0, incident.Seconds) + " с; проблемных проверок: " + incident.SampleCount);
+            text.AppendLine("Основной вывод: " + incident.Verdict + ". " + incident.Detail);
+            void Phase(string name, IncidentSnapshot sample) { text.AppendLine("\n" + name); text.AppendLine(SnapshotText(sample)); }
+            Phase("ДО · последний замер перед обнаружением", incident.Before);
+            Phase("ВО ВРЕМЯ · максимальная тяжесть", incident.Peak ?? incident.Latest);
+            if (incident.Latest != null && incident.Latest != incident.Peak) Phase("ВО ВРЕМЯ · последняя проверка", incident.Latest);
+            Phase("ПОСЛЕ · первая успешная полная проверка", incident.After);
+            text.AppendLine("\nХРОНОЛОГИЯ ИЗМЕНЕНИЙ");
+            foreach (var change in incident.Changes) text.AppendLine(change.At.ToString("HH:mm:ss", Cfg.Inv) + " · " + change.Code + " · " + change.Text);
+            if (incident.OmittedChanges > 0) text.AppendLine("Ранних изменений опущено из краткой истории: " + incident.OmittedChanges + ".");
+            if (incident.DetailsExpired) text.AppendLine("Подробности этой записи освобождены из памяти; ищите сохранённый JSONL в папке журналов.");
+            if (incident.OmittedSnapshots > 0) text.AppendLine("Промежуточных снимков опущено из памяти: " + incident.OmittedSnapshots + ".");
+            text.AppendLine("\nЭто результаты контрольных проверок, а не доказательство недоступности всех сайтов или причины у провайдера.");
+            return text.ToString();
+        }
     }
 
     class PulseTick
@@ -82,6 +279,7 @@ namespace WtfNetWatch
         public static readonly List<PulseTick> Pulse = new List<PulseTick>();
         public static readonly List<Incident> Incidents = new List<Incident>();
         public static Incident Current;
+        public static long IncidentRevision;
         public static DateTime StartedAt = DateTime.Now;
         public static string LastEgress = "";
         public static int PulseTicks, PulseDownTicks, PulseOutages;
@@ -273,21 +471,144 @@ namespace WtfNetWatch
             U.Append(CsvPath(), sb.ToString());
         }
 
-        public static void CloseIncident(DateTime? at = null)
+        public static void RecordSample(Sample sample)
+        {
+            lock (Lock)
+            {
+                var previous = Rows.Count > 0 ? Rows[^1] : null;
+                // A delayed event still reaches CSV, but must not move an active
+                // incident backwards or invent a recovery before its onset.
+                if (previous != null && sample.Ts < previous.Ts) return;
+                Rows.Add(sample);
+                if (Rows.Count > 40000) Rows.RemoveRange(0, Rows.Count - 40000);
+                if (sample.Verdict == "GAP" || sample.Verdict == "WAITING")
+                {
+                    CloseIncident(sample.Ts, "gap");
+                    return;
+                }
+                if (sample.Sev == 0 && Current == null)
+                {
+                    if (sample.EgressIp != "") LastEgress = sample.EgressIp;
+                    return;
+                }
+                var snapshot = IncidentDetails.Capture(sample, Pulse);
+                if (sample.Sev > 0)
+                {
+                    bool began = Current == null;
+                    if (began)
+                    {
+                        DateTime start = DownSince is DateTime outage && outage <= sample.Ts
+                            && (previous == null || outage >= previous.Ts) ? outage : sample.Ts;
+                        Current = new Incident { Start = start, End = sample.Ts, Verdict = sample.Verdict,
+                            Detail = snapshot.Detail, Sev = sample.Sev, Open = true, Outcome = "ongoing" };
+                        if (previous != null && previous.Verdict is not ("GAP" or "WAITING")
+                            && (sample.Ts - previous.Ts).TotalSeconds <= Cfg.FullSeconds * 3 + 5)
+                            Current.Before = IncidentDetails.Capture(previous, Pulse);
+                    }
+                    var old = Current.Latest;
+                    bool changed = old == null || old.Code != snapshot.Code || old.Confidence != snapshot.Confidence
+                        || old.ExitInterface != snapshot.ExitInterface || old.Gateway != snapshot.Gateway
+                        || old.DnsServer != snapshot.DnsServer || old.EgressIp != snapshot.EgressIp;
+                    if (changed)
+                    {
+                        string change = old == null ? "Первое обнаружение · " + snapshot.Title
+                            : old.Code != snapshot.Code ? "Вывод изменился: " + old.Code + " → " + snapshot.Code + " · " + snapshot.Title
+                            : "Изменились маршрут, DNS, адрес или уверенность в выводе.";
+                        Current.Changes.Add(new IncidentChange { At = snapshot.At, Code = snapshot.Code, Text = change });
+                        if (Current.Changes.Count > IncidentDetails.MaximumChanges)
+                        { Current.Changes.RemoveAt(1); Current.OmittedChanges++; }
+                    }
+                    if (changed || Current.Timeline.Count == 0 || (snapshot.At - Current.Timeline[^1].At).TotalSeconds >= 60)
+                    {
+                        Current.Timeline.Add(snapshot);
+                        if (Current.Timeline.Count > IncidentDetails.MaximumTimeline)
+                        { Current.Timeline.RemoveAt(1); Current.OmittedSnapshots++; }
+                    }
+                    if (Current.Peak == null || snapshot.Severity > Current.Peak.Severity)
+                    { Current.Peak = snapshot; Current.Sev = snapshot.Severity; Current.Detail = snapshot.Detail; }
+                    Current.Latest = snapshot;
+                    Current.SampleCount++;
+                    Current.Mix.TryGetValue(sample.Verdict, out int count);
+                    Current.Mix[sample.Verdict] = count + 1;
+                    if (Current.Mix.Count > 32)
+                    {
+                        var oldest = Current.Mix.Keys.First(key => key != sample.Verdict);
+                        Current.Mix.Remove(oldest);
+                    }
+                    Current.End = sample.Ts;
+                    Current.Seconds = Math.Max(0, (int)(sample.Ts - Current.Start).TotalSeconds);
+                    Current.Revision++;
+                    IncidentRevision++;
+                    if (began || changed) PersistIncident(Current, began ? "incident_started" : "incident_changed");
+                }
+                else if (Current != null)
+                {
+                    bool confirmed = (sample.Verdict is "OK" or "PROXY_REQUIRED" or "EGRESS_CHANGED")
+                        && (snapshot.Probes.Any(p => p.Ok == true && p.Group is "HttpsByIp" or "HttpsByName" or "Proxy")
+                            || sample.HttpsProbed > 0 && sample.HttpsOkN > 0 || sample.HttpOk && sample.HttpMs.HasValue);
+                    CloseIncident(sample.Ts, confirmed ? "recovered" : "gap", confirmed ? snapshot : null);
+                }
+                if (sample.EgressIp != "") LastEgress = sample.EgressIp;
+            }
+        }
+
+        static void PersistIncident(Incident incident, string kind)
+        {
+            try
+            {
+                Directory.CreateDirectory(Cfg.LogDir);
+                // The existing Rust retention parser recognises this prefix and
+                // date, including its rotated .1/.2.jsonl siblings.
+                string path = Path.Combine(Cfg.LogDir, "netwatch-core-" + Day() + "-incidents.jsonl");
+                string line = JsonSerializer.Serialize(new { schema = 2, at = DateTime.Now, kind, data = incident }, IncidentDetails.Json) + "\n";
+                if (File.Exists(path) && new FileInfo(path).Length + Encoding.UTF8.GetByteCount(line) > 4 * 1024 * 1024)
+                {
+                    string first = Path.ChangeExtension(path, "1.jsonl"), second = Path.ChangeExtension(path, "2.jsonl");
+                    if (File.Exists(second)) File.Delete(second);
+                    if (File.Exists(first)) File.Move(first, second);
+                    File.Move(path, first);
+                }
+                File.AppendAllText(path, line, new UTF8Encoding(false));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { Raise("incident-log", "Подробности не записаны", "Запись инцидента осталась в памяти: " + ex.Message, 2, 60); }
+        }
+
+        public static void CloseIncident(DateTime? at = null, string outcome = "stopped", IncidentSnapshot after = null)
         {
             if (Current == null) return;
             Current.End = at ?? DateTime.Now;
-            Current.Seconds = (int)(Current.End - Current.Start).TotalSeconds;
+            if (Current.End < Current.Start) Current.End = Current.Start;
+            Current.Seconds = Math.Max(0, (int)(Current.End - Current.Start).TotalSeconds);
             string dom = Current.Verdict;
             int best = -1;
             foreach (var kv in Current.Mix) if (kv.Value > best) { best = kv.Value; dom = kv.Key; }
             Current.Verdict = dom;
             Current.Open = false;
+            Current.Outcome = outcome;
+            Current.After = after;
+            Current.Revision++;
+            Current.Changes.Add(new IncidentChange { At = Current.End, Code = after?.Code ?? "",
+                Text = IncidentDetails.Outcome(Current) });
+            if (Current.Changes.Count > IncidentDetails.MaximumChanges)
+            { Current.Changes.RemoveAt(1); Current.OmittedChanges++; }
             U.Append(IncPath(), string.Format(Cfg.Inv, "[{0:yyyy-MM-dd HH:mm:ss}] {1,5} c  {2,-18} {3}  |  {4}\r\n",
                 Current.Start, Current.Seconds, dom, Verdicts.Text(dom), Current.Detail));
+            PersistIncident(Current, "incident_closed");
             Incidents.Add(Current);
+            if (Incidents.Count > IncidentDetails.MaximumDetailedIncidents)
+            {
+                var expired = Incidents[Incidents.Count - IncidentDetails.MaximumDetailedIncidents - 1];
+                expired.Before = expired.Peak = expired.Latest = expired.After = null;
+                expired.Timeline.Clear();
+                expired.OmittedChanges += expired.Changes.Count;
+                expired.Changes.Clear();
+                expired.DetailsExpired = true;
+                expired.Revision++;
+            }
             if (Incidents.Count > 2000) Incidents.RemoveRange(0, Incidents.Count - 2000);
             Current = null;
+            IncidentRevision++;
         }
     }
 

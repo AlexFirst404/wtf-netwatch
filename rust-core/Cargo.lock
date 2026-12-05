@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "netwatch-core"
-version = "4.6.0"
+version = "4.7.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

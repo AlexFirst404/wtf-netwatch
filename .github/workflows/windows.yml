@@ -23,6 +23,8 @@ jobs:
         run: cargo build --locked --release --manifest-path rust-core/Cargo.toml
       - name: Local socket and C ABI regression tests
         run: python tests/core_smoke.py
+      - name: Incident collection and journal regression tests
+        run: dotnet run --project tests/IncidentRegression/IncidentRegression.csproj -c Release
       - name: Publish standalone desktop application
         run: dotnet publish avalonia/WtfNetWatch.csproj -c Release -r win-x64 --self-contained true -p:SkipRustBuild=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o dist
       - uses: actions/upload-artifact@v4

@@ -1,6 +1,6 @@
 [package]
 name = "netwatch-core"
-version = "4.6.0"
+version = "4.7.0"
 edition = "2021"
 rust-version = "1.90"
 description = "Native diagnostic engine for the original NetWatch Avalonia application"
@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "blocking", "stream", "socks"] }
 native-tls = "0.2"
 tokio-native-tls = "0.3"

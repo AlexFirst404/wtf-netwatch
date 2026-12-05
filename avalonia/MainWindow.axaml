@@ -108,7 +108,8 @@
       <Grid x:Name="PageIncidents" IsVisible="False" Margin="22,18,22,18" RowDefinitions="Auto,*">
         <WrapPanel Grid.Row="0" Margin="0,0,0,12">
           <TextBlock x:Name="IncSummary" Classes="muted" VerticalAlignment="Center" Margin="0,0,14,8"/>
-          <Button x:Name="BtnDiagFolder" Click="OnOpenDiag" Margin="0,0,0,8"/>
+          <Button Content="Сохранённые подробности" Click="OnOpenIncidentArchive" Margin="0,0,8,8"/>
+          <Button x:Name="BtnDiagFolder" Content="Экспорты и снимки" Click="OnOpenDiag" Margin="0,0,0,8"/>
         </WrapPanel>
         <Border Grid.Row="1" Classes="card" Padding="0" ClipToBounds="True">
           <ScrollViewer>
@@ -168,21 +169,48 @@
             <StackPanel Spacing="12">
               <Grid ColumnDefinitions="Auto,*">
                 <ContentControl Grid.Column="0" x:Name="SpeedIcon" Margin="0,0,9,0"/>
-                <TextBlock Grid.Column="1" Classes="h2" Text="Скорость канала" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Classes="h2" Text="Скорость интернета" TextWrapping="Wrap" VerticalAlignment="Center"/>
               </Grid>
-              <TextBlock Classes="muted" Text="Измеряет скорость скачивания и задержку под нагрузкой. До 25 МиБ трафика."/>
-              <Button x:Name="BtnSpeed" Content="Запустить замер" Classes="primary" Click="OnSpeed" HorizontalAlignment="Left"/>
-              <StackPanel x:Name="SpeedResult" IsVisible="False" Spacing="7">
-                <TextBlock x:Name="SpeedBig" Text="—" FontSize="34" FontWeight="SemiBold" Foreground="{DynamicResource TextBright}"/>
-                <TextBlock Text="Мбит/с, скачивание" Classes="muted"/>
-                <ProgressBar x:Name="SpeedProgress" Minimum="0" Maximum="1" Value="0" IsVisible="False"/>
-                <ui:Chart x:Name="SpeedChart" Height="94"/>
+              <TextBlock Classes="muted" Text="Замер скачивания, отдачи и задержки до Cloudflare. До 384 МиБ полезных данных плюс служебный трафик."/>
+              <Button x:Name="BtnSpeed" Content="Измерить скорость" Classes="primary" Click="OnSpeed" HorizontalAlignment="Left"/>
+              <StackPanel x:Name="SpeedActivity" IsVisible="False" Spacing="6">
+                <TextBlock x:Name="SpeedPhase" Classes="muted" AutomationProperties.LiveSetting="Polite"/>
+                <ProgressBar x:Name="SpeedProgress" Minimum="0" Maximum="1" Value="0" AutomationProperties.Name="Ход этапа замера скорости"/>
               </StackPanel>
-              <TextBlock x:Name="SpeedVerdict" Classes="muted" IsVisible="False"/>
-              <WrapPanel x:Name="SpeedLatencyRow" IsVisible="False">
-                <StackPanel Width="136" Margin="0,0,10,7"><TextBlock Classes="label" Text="БЕЗ НАГРУЗКИ"/><TextBlock x:Name="SpeedIdle" Classes="value"/></StackPanel>
-                <StackPanel Width="136" Margin="0,0,10,7"><TextBlock Classes="label" Text="ПОД НАГРУЗКОЙ"/><TextBlock x:Name="SpeedLoaded" Classes="value"/></StackPanel>
-                <StackPanel Width="152" Margin="0,0,0,7"><TextBlock Classes="label" Text="РОСТ ЗАДЕРЖКИ"/><TextBlock x:Name="SpeedBloat" Classes="value"/></StackPanel>
+              <StackPanel x:Name="SpeedResult" IsVisible="False" Spacing="9">
+                <Grid ColumnDefinitions="*,9,*">
+                  <Border Background="{DynamicResource PanelInset}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="12">
+                    <StackPanel Spacing="3">
+                      <TextBlock Classes="label" Text="СКАЧИВАНИЕ" LetterSpacing="0.25"/>
+                      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                        <TextBlock x:Name="SpeedDown" Text="—" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource Ok}"/>
+                      </Viewbox>
+                      <TextBlock Text="Мбит/с" Classes="muted"/>
+                      <TextBlock x:Name="SpeedDownLatency" Classes="muted" Margin="0,3,0,0"/>
+                      <TextBlock x:Name="SpeedDownStatus" Classes="faint" IsVisible="False"/>
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="2" Background="{DynamicResource PanelInset}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="12">
+                    <StackPanel Spacing="3">
+                      <TextBlock Classes="label" Text="ОТДАЧА" LetterSpacing="0.25"/>
+                      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                        <TextBlock x:Name="SpeedUp" Text="—" FontSize="32" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+                      </Viewbox>
+                      <TextBlock Text="Мбит/с" Classes="muted"/>
+                      <TextBlock x:Name="SpeedUpLatency" Classes="muted" Margin="0,3,0,0"/>
+                      <TextBlock x:Name="SpeedUpStatus" Classes="faint" IsVisible="False"/>
+                    </StackPanel>
+                  </Border>
+                </Grid>
+                <TextBlock x:Name="SpeedIdle" Classes="muted"/>
+                <ui:Chart x:Name="SpeedChart" Height="106" IsVisible="False"/>
+                <TextBlock x:Name="SpeedTraffic" Classes="muted"/>
+                <TextBlock x:Name="SpeedServer" Classes="faint" IsVisible="False"/>
+              </StackPanel>
+              <TextBlock x:Name="SpeedVerdict" Classes="muted" IsVisible="False" AutomationProperties.LiveSetting="Polite"/>
+              <WrapPanel x:Name="SpeedActions" IsVisible="False">
+                <Button Classes="ghost" Content="Копировать результат" Click="OnCopySpeed" Margin="0,0,9,0"/>
+                <TextBlock x:Name="SpeedCopyNotice" Classes="faint" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
               </WrapPanel>
             </StackPanel>
           </Border>

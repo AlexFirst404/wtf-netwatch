@@ -89,7 +89,7 @@ namespace WtfNetWatch
                             else
                             {
                                 Store.DownSince = null;
-                                Store.CloseIncident(previous.Ts);
+                                Store.CloseIncident(previous.Ts, "gap");
                             }
                         }
                         if (!pulse.Up && !Store.DownSince.HasValue) Store.PulseOutages++;
@@ -105,24 +105,7 @@ namespace WtfNetWatch
                 case "sample":
                     var sample = data.Deserialize<Sample>(NativeBridge.Json);
                     sample.Ts = sample.Ts.ToLocalTime();
-                    lock (Store.Lock)
-                    {
-                        Store.Rows.Add(sample);
-                        if (Store.Rows.Count > 40000) Store.Rows.RemoveRange(0, Store.Rows.Count - 40000);
-                        if (sample.Sev > 0 && sample.Verdict != "GAP")
-                        {
-                            Store.Current ??= new Incident { Start = sample.Ts, Verdict = sample.Verdict,
-                                Detail = sample.Detail, Sev = sample.Sev, Open = true };
-                            if (sample.Sev >= Store.Current.Sev)
-                            { Store.Current.Sev = sample.Sev; Store.Current.Detail = sample.Detail; }
-                            Store.Current.Mix.TryGetValue(sample.Verdict, out int count);
-                            Store.Current.Mix[sample.Verdict] = count + 1;
-                            Store.Current.End = sample.Ts;
-                            Store.Current.Seconds = Math.Max(0, (int)(sample.Ts - Store.Current.Start).TotalSeconds);
-                        }
-                        else Store.CloseIncident(sample.Ts);
-                        if (sample.EgressIp != "") Store.LastEgress = sample.EgressIp;
-                    }
+                    Store.RecordSample(sample);
                     Store.EnsureFiles();
                     Store.WriteSample(sample);
                     StatusLine = sample.Detail;
