@@ -54,6 +54,7 @@ Priority: optional
 Installed-Size: $(du -sk -- "$stage/usr" | cut -f1)
 Homepage: $project_url
 Depends: libc6 (>= 2.35), libgcc-s1, libstdc++6, libgssapi-krb5-2, libssl3t64 | libssl3, libicu78 | libicu76 | libicu74 | libicu72 | libicu70, zlib1g, ca-certificates, tzdata, libx11-6, libice6, libsm6, libfontconfig1, libxext6, libxi6, libxrandr2, libxcursor1, libgl1, fonts-dejavu-core, libglib2.0-bin, xdg-utils, iproute2, iputils-ping, traceroute
+Recommends: pkexec | policykit-1
 Suggests: xwayland, iw, network-manager, systemd-resolved
 Description: $description
  Graphical network monitoring with DNS, HTTPS, ping, route, VPN, proxy and
@@ -105,6 +106,7 @@ optdepend = xorg-xwayland: launch in Wayland sessions
 optdepend = iw: Wi-Fi information
 optdepend = networkmanager: per-link DNS and Wi-Fi information
 optdepend = systemd: systemd-resolved integration
+optdepend = polkit: authorize updates from the application
 EOF
 
 (

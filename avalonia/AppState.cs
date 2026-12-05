@@ -18,12 +18,12 @@ namespace WtfNetWatch
 {
     static class App
     {
-        public const string Version = "4.5.1";
+        public static readonly string Version = typeof(App).Assembly.GetName().Version.ToString(3);
         public const string DisplayName = "NetWatch";
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string RunName = "WTF NetWatch";
 
-        public static Settings Cfg2 = new Settings();
+        public static volatile Settings Cfg2 = new Settings();
 
         public static void InitPaths()
         {

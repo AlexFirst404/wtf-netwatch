@@ -18,10 +18,20 @@ namespace WtfNetWatch.Ui
     {
         const string ShowEvent = "WtfNetWatch_Show_Event";
         static Mutex mutex;
+        static EventWaitHandle showEvent;
 
         [STAThread]
         static int Main(string[] args)
         {
+            if (OperatingSystem.IsWindows() && args.Length == 1 && args[0] == "--apply-update")
+                return WindowsUpdate.Apply();
+
+            // The Linux package manager has finished before the new image is started.
+            // Wait before opening settings or acquiring the normal desktop instance lock.
+            if (OperatingSystem.IsLinux() && args is ["--restart-after-update", var parent, var started, "--show"]
+                && !LinuxUpdate.WaitForRestartParent(parent, started))
+                return 1;
+
             App.InitPaths();
             App.Cfg2 = Settings.Load();
             App.Cfg2.ApplyToCfg();
@@ -30,15 +40,25 @@ namespace WtfNetWatch.Ui
             if (!System.IO.File.Exists(Settings.FilePath)) App.Cfg2.Save();
 
             bool hidden = App.Cfg2.StartMinimized;
+            bool reportRecovery = false;
+            string updateLaunchId = null;
             string shotDir = null;
             for (int i = 0; i < args.Length; i++)
             {
                 var a = args[i].ToLowerInvariant().TrimStart('-', '/');
+                if (a == "restart-after-update" && i + 2 < args.Length) { i += 2; continue; }
                 if (a is "install" or "autostart") { App.SetAutostart(true); return 0; }
                 if (a is "remove" or "uninstall") { App.SetAutostart(false); return 0; }
                 if (a is "tray" or "minimized") hidden = true;
+                if (a == "show") hidden = false;
+                if (a == "update-started" && i + 1 < args.Length) updateLaunchId = args[++i];
+                if (a == "update-failed") reportRecovery = true;
                 if (a == "self-check" && i + 1 < args.Length) return SelfCheck(args[++i]);
-                if (a == "dragtest") { AvApp.DragTest = true; AvApp.ShotWait = 6; }
+                if (a is "layouttest" or "dragtest")
+                {
+                    AvApp.LayoutTestFile = a + ".txt";
+                    AvApp.ShotWait = 6;
+                }
                 if (a == "diag")
                 {
                     // Собрать диагностику и выйти — удобно, когда окно открывать некогда.
@@ -53,19 +73,45 @@ namespace WtfNetWatch.Ui
                 { AvApp.ShotW = sw2; AvApp.ShotH = sh2; i += 2; }
             }
             AvApp.ShotDir = shotDir;
+            bool preview = shotDir != null || AvApp.LayoutTestFile != null;
 
             try
             {
                 using var linuxInstance = OperatingSystem.IsLinux()
-                    ? LinuxInstance.Start(shotDir != null, () => Dispatcher.UIThread.Post(() => AvApp.Win?.ShowFromTray()))
+                    ? LinuxInstance.Start(preview, () => Dispatcher.UIThread.Post(() => AvApp.Win?.ShowFromTray()))
                     : null;
                 if (OperatingSystem.IsLinux() && linuxInstance == null)
                     return 0;
-                if (OperatingSystem.IsWindows() && !StartWindowsInstance(shotDir != null))
-                    return 0;
+                if (OperatingSystem.IsWindows())
+                {
+                    if (WindowsUpdate.InstallationPending(updateLaunchId))
+                    {
+                        RequestWindowsShow();
+                        return 0;
+                    }
+                    if (!StartWindowsInstance(preview)) return 0;
+                }
 
                 AvApp.StartHidden = hidden;
-                return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+                return BuildAvaloniaApp().AfterSetup(_ =>
+                {
+                    // The Windows dispatcher is created by Avalonia platform setup.
+                    // A second launch may signal early, but only dispatch after setup.
+                    if (OperatingSystem.IsWindows())
+                    {
+                        StartShowListener();
+                        if (updateLaunchId != null)
+                        {
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                if (!OperatingSystem.IsWindows() || AvApp.Win?.IsVisible != true) return;
+                                WindowsUpdate.SignalStarted(updateLaunchId);
+                                if (reportRecovery)
+                                    Toast.Show("Обновление не установлено", "NetWatch запустил предыдущую версию.", 2);
+                            });
+                        }
+                    }
+                }).StartWithClassicDesktopLifetime(args);
             }
             catch (Exception ex)
             {
@@ -77,13 +123,16 @@ namespace WtfNetWatch.Ui
         [SupportedOSPlatform("windows")]
         static bool StartWindowsInstance(bool screenshot)
         {
-            mutex = new Mutex(true, screenshot ? "WtfNetWatch_Shot" : "WtfNetWatch_Single", out bool isNew);
-            if (isNew) StartShowListener();
-            else
-            {
-                try { using var show = EventWaitHandle.OpenExisting(ShowEvent); show.Set(); } catch { }
-            }
+            mutex = new Mutex(true, screenshot ? "WtfNetWatch_Shot" : WindowsUpdate.InstanceLock, out bool isNew);
+            if (isNew && !screenshot) showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEvent);
+            if (!isNew && !screenshot) RequestWindowsShow();
             return isNew;
+        }
+
+        [SupportedOSPlatform("windows")]
+        static void RequestWindowsShow()
+        {
+            try { using var show = EventWaitHandle.OpenExisting(ShowEvent); show.Set(); } catch { }
         }
 
         // Packaging smoke check: exercises embedded DLL extraction, ABI, DTOs and clean shutdown.
@@ -124,7 +173,8 @@ namespace WtfNetWatch.Ui
         [SupportedOSPlatform("windows")]
         static void StartShowListener()
         {
-            var ev = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEvent);
+            var ev = showEvent;
+            if (ev == null) return;
             new Thread(() =>
             {
                 while (true)
@@ -189,10 +239,7 @@ namespace WtfNetWatch.Ui
             Topmost = true;
             CanResize = false;
 
-            var color = sev >= 3 ? Color.Parse("#DC2626")
-                      : sev == 2 ? Color.Parse("#FB923C")
-                      : sev == 1 ? Color.Parse("#FBBF24")
-                                 : Color.Parse("#34D399");
+            var color = Palette.Sev(sev);
 
             var stripe = new Border { Width = 4, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(color) };
             var text = new StackPanel
@@ -202,9 +249,9 @@ namespace WtfNetWatch.Ui
                 Children =
                 {
                     new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeight.SemiBold,
-                                    Foreground = new SolidColorBrush(Color.Parse("#F4F7FA")) },
+                                    Foreground = new SolidColorBrush(Palette.Text) },
                     new TextBlock { Text = body, FontSize = 12, TextWrapping = TextWrapping.Wrap,
-                                    Foreground = new SolidColorBrush(Color.Parse("#8B95A3")) }
+                                    Foreground = new SolidColorBrush(Palette.Muted) }
                 }
             };
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
@@ -213,8 +260,8 @@ namespace WtfNetWatch.Ui
 
             card = new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#12161D")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#252E3B")),
+                Background = new SolidColorBrush(Palette.Surface),
+                BorderBrush = new SolidColorBrush(Palette.Line),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(13),
                 Padding = new Thickness(14, 13),

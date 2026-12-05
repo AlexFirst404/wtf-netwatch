@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:WtfNetWatch.Ui">
 
   <!--
     Минимализм здесь: мало линий, много воздуха, один акцентный цвет.
@@ -18,71 +19,118 @@
   -->
 
   <Styles.Resources>
-    <!-- Палитра -->
-    <SolidColorBrush x:Key="Bg" Color="#0B0E13"/>
-    <SolidColorBrush x:Key="Surface" Color="#12161D"/>
-    <SolidColorBrush x:Key="SurfaceHi" Color="#171C25"/>
-    <SolidColorBrush x:Key="SurfaceHover" Color="#1C222D"/>
-    <SolidColorBrush x:Key="Line" Color="#1E2531"/>
-    <SolidColorBrush x:Key="LineSoft" Color="#161B24"/>
-
-    <SolidColorBrush x:Key="Text" Color="#DDE3EA"/>
-    <SolidColorBrush x:Key="TextBright" Color="#F4F7FA"/>
-    <SolidColorBrush x:Key="Muted" Color="#7D8795"/>
-    <SolidColorBrush x:Key="Faint" Color="#525C6B"/>
-
-    <SolidColorBrush x:Key="Accent" Color="#4C8DFF"/>
-    <SolidColorBrush x:Key="AccentSoft" Color="#1E3054"/>
-    <SolidColorBrush x:Key="Ok" Color="#34D399"/>
-    <SolidColorBrush x:Key="Warn" Color="#FBBF24"/>
-    <SolidColorBrush x:Key="Part" Color="#FB923C"/>
-    <SolidColorBrush x:Key="Bad" Color="#F87171"/>
-    <SolidColorBrush x:Key="BadDeep" Color="#DC2626"/>
-
-    <CornerRadius x:Key="R">12</CornerRadius>
-    <CornerRadius x:Key="RSm">8</CornerRadius>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Bg" Color="#0B0E13"/>
+          <SolidColorBrush x:Key="Sidebar" Color="#0A0D12"/>
+          <SolidColorBrush x:Key="Surface" Color="#12161D"/>
+          <SolidColorBrush x:Key="SurfaceHi" Color="#171C25"/>
+          <SolidColorBrush x:Key="SurfaceHover" Color="#1C222D"/>
+          <SolidColorBrush x:Key="PanelInset" Color="#0E131A"/>
+          <SolidColorBrush x:Key="Line" Color="#1E2531"/>
+          <SolidColorBrush x:Key="LineSoft" Color="#161B24"/>
+          <SolidColorBrush x:Key="LineStrong" Color="#303A4A"/>
+          <SolidColorBrush x:Key="Pressed" Color="#0E1218"/>
+          <SolidColorBrush x:Key="Text" Color="#DDE3EA"/>
+          <SolidColorBrush x:Key="TextBright" Color="#F4F7FA"/>
+          <SolidColorBrush x:Key="Muted" Color="#8D99A9"/>
+          <SolidColorBrush x:Key="Faint" Color="#778598"/>
+          <SolidColorBrush x:Key="Accent" Color="#4C8DFF"/>
+          <SolidColorBrush x:Key="AccentHover" Color="#6AA1FF"/>
+          <SolidColorBrush x:Key="AccentSoft" Color="#1E3054"/>
+          <SolidColorBrush x:Key="AccentBorder" Color="#2E4A7D"/>
+          <SolidColorBrush x:Key="AccentText" Color="#CFE0FF"/>
+          <SolidColorBrush x:Key="AccentPressed" Color="#26406E"/>
+          <SolidColorBrush x:Key="Ok" Color="#34D399"/>
+          <SolidColorBrush x:Key="Warn" Color="#FBBF24"/>
+          <SolidColorBrush x:Key="Part" Color="#FB923C"/>
+          <SolidColorBrush x:Key="Bad" Color="#F87171"/>
+          <SolidColorBrush x:Key="BadDeep" Color="#DC2626"/>
+          <SolidColorBrush x:Key="Purple" Color="#A78BFA"/>
+          <SolidColorBrush x:Key="Track" Color="#222A36"/>
+          <SolidColorBrush x:Key="Thumb" Color="#39434F"/>
+          <SolidColorBrush x:Key="ThumbHover" Color="#4E5A6D"/>
+          <SolidColorBrush x:Key="Selection" Color="#2E4A7D"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Bg" Color="#F2F4F7"/>
+          <SolidColorBrush x:Key="Sidebar" Color="#E9EDF3"/>
+          <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="SurfaceHi" Color="#F1F4F8"/>
+          <SolidColorBrush x:Key="SurfaceHover" Color="#E6EDF6"/>
+          <SolidColorBrush x:Key="PanelInset" Color="#EAF0F7"/>
+          <SolidColorBrush x:Key="Line" Color="#D6DFEA"/>
+          <SolidColorBrush x:Key="LineSoft" Color="#E3E9F0"/>
+          <SolidColorBrush x:Key="LineStrong" Color="#A8B6C8"/>
+          <SolidColorBrush x:Key="Pressed" Color="#D9E4F2"/>
+          <SolidColorBrush x:Key="Text" Color="#263447"/>
+          <SolidColorBrush x:Key="TextBright" Color="#152338"/>
+          <SolidColorBrush x:Key="Muted" Color="#465971"/>
+          <SolidColorBrush x:Key="Faint" Color="#586C84"/>
+          <SolidColorBrush x:Key="Accent" Color="#265FB9"/>
+          <SolidColorBrush x:Key="AccentHover" Color="#2054A8"/>
+          <SolidColorBrush x:Key="AccentSoft" Color="#DCE9FB"/>
+          <SolidColorBrush x:Key="AccentBorder" Color="#9BB6E1"/>
+          <SolidColorBrush x:Key="AccentText" Color="#184A99"/>
+          <SolidColorBrush x:Key="AccentPressed" Color="#CADFF8"/>
+          <SolidColorBrush x:Key="Ok" Color="#08794F"/>
+          <SolidColorBrush x:Key="Warn" Color="#805400"/>
+          <SolidColorBrush x:Key="Part" Color="#9A440F"/>
+          <SolidColorBrush x:Key="Bad" Color="#B42338"/>
+          <SolidColorBrush x:Key="BadDeep" Color="#B42338"/>
+          <SolidColorBrush x:Key="Purple" Color="#6546AE"/>
+          <SolidColorBrush x:Key="Track" Color="#CCDAEB"/>
+          <SolidColorBrush x:Key="Thumb" Color="#8698B0"/>
+          <SolidColorBrush x:Key="ThumbHover" Color="#6A7E9A"/>
+          <SolidColorBrush x:Key="Selection" Color="#245BAF"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <CornerRadius x:Key="R">12</CornerRadius>
+      <CornerRadius x:Key="RSm">8</CornerRadius>
+    </ResourceDictionary>
   </Styles.Resources>
 
   <!-- ─────────────── Окно ─────────────── -->
   <Style Selector="Window">
-    <Setter Property="Background" Value="{StaticResource Bg}"/>
+    <Setter Property="Background" Value="{DynamicResource Bg}"/>
     <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Inter, sans-serif"/>
     <Setter Property="FontSize" Value="13"/>
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
   </Style>
 
   <!-- ─────────────── Типографика ─────────────── -->
   <Style Selector="TextBlock.h1">
     <Setter Property="FontSize" Value="27"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Foreground" Value="{StaticResource TextBright}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBright}"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style Selector="TextBlock.h2">
     <Setter Property="FontSize" Value="15"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Foreground" Value="{StaticResource TextBright}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBright}"/>
   </Style>
   <Style Selector="TextBlock.label">
     <Setter Property="FontSize" Value="10.5"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="LetterSpacing" Value="1.1"/>
   </Style>
   <Style Selector="TextBlock.muted">
-    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style Selector="TextBlock.faint">
-    <Setter Property="Foreground" Value="{StaticResource Faint}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Faint}"/>
     <Setter Property="FontSize" Value="11.5"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style Selector="TextBlock.value">
     <Setter Property="FontSize" Value="17"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
-    <Setter Property="Foreground" Value="{StaticResource TextBright}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBright}"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style Selector="TextBlock.mono">
@@ -92,22 +140,22 @@
   <Style Selector="SelectableTextBlock.mono">
     <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace"/>
     <Setter Property="FontSize" Value="12"/>
-    <Setter Property="SelectionBrush" Value="#2E4A7D"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource Selection}"/>
   </Style>
 
   <!-- ─────────────── Карточки ─────────────── -->
   <Style Selector="Border.card">
-    <Setter Property="Background" Value="{StaticResource Surface}"/>
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
     <Setter Property="CornerRadius" Value="{StaticResource R}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="16"/>
   </Style>
 
   <Style Selector="Border.tile">
-    <Setter Property="Background" Value="{StaticResource Surface}"/>
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
     <Setter Property="CornerRadius" Value="{StaticResource R}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="14"/>
     <Setter Property="Transitions">
@@ -118,17 +166,17 @@
     </Setter>
   </Style>
   <Style Selector="Border.tile:pointerover">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-    <Setter Property="BorderBrush" Value="#2A3342"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
   </Style>
 
   <!-- ─────────────── Кнопки ───────────────
        Нажатие обязано быть заметным: без отклика кнопка ощущается мёртвой.
        Масштаб мелкий (0.97) — этого достаточно, чтобы палец «почувствовал» реакцию. -->
   <Style Selector="Button">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
     <Setter Property="Padding" Value="14,9"/>
@@ -145,15 +193,15 @@
     </Setter>
   </Style>
   <Style Selector="Button:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SurfaceHover}"/>
-    <Setter Property="BorderBrush" Value="#303A4A"/>
-    <Setter Property="TextBlock.Foreground" Value="{StaticResource TextBright}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHover}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextBright}"/>
   </Style>
   <Style Selector="Button:pressed">
     <Setter Property="RenderTransform" Value="scale(0.97)"/>
   </Style>
   <Style Selector="Button:pressed /template/ ContentPresenter">
-    <Setter Property="Background" Value="#0E1218"/>
+    <Setter Property="Background" Value="{DynamicResource Pressed}"/>
   </Style>
   <Style Selector="Button:disabled /template/ ContentPresenter">
     <Setter Property="Opacity" Value="0.45"/>
@@ -162,39 +210,42 @@
   <!-- Класс называется primary, а не accent: accent занят самой Avalonia Fluent,
        её стиль перебивает наш и кнопка получается системного цвета. -->
   <Style Selector="Button.primary">
-    <Setter Property="Background" Value="{StaticResource AccentSoft}"/>
-    <Setter Property="BorderBrush" Value="#2E4A7D"/>
-    <Setter Property="Foreground" Value="#CFE0FF"/>
+    <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
   </Style>
   <Style Selector="Button.primary /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource AccentSoft}"/>
-    <Setter Property="BorderBrush" Value="#2E4A7D"/>
-    <Setter Property="TextBlock.Foreground" Value="#CFE0FF"/>
+    <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
   </Style>
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#26406E"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+    <Setter Property="Background" Value="{DynamicResource AccentPressed}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
   </Style>
   <Style Selector="Button.ghost">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
   </Style>
   <Style Selector="Button.ghost:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-    <Setter Property="TextBlock.Foreground" Value="{StaticResource TextBright}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextBright}"/>
   </Style>
 
-  <!-- ─────────────── Навигация ───────────────
-       Подсветку активного пункта ставит код (см. MainWindow.Go): через классы
-       она залипала. Анимацию фона тут отключаем, чтобы не ловить полукадры. -->
+  <Style Selector="ui|VectorIcon">
+    <Setter Property="Stroke" Value="{DynamicResource Muted}"/>
+  </Style>
+
+  <!-- ─────────────── Навигация ─────────────── -->
   <Style Selector="Button.nav">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="HorizontalAlignment" Value="Stretch"/>
     <Setter Property="HorizontalContentAlignment" Value="Left"/>
     <Setter Property="Padding" Value="12,10"/>
+    <Setter Property="Height" Value="38"/>
     <Setter Property="Margin" Value="8,1"/>
     <Setter Property="CornerRadius" Value="9"/>
     <Setter Property="FontSize" Value="13"/>
@@ -203,28 +254,58 @@
     </Setter>
   </Style>
   <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-    <Setter Property="TextBlock.Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource Text}"/>
   </Style>
   <Style Selector="Button.nav:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.985)"/>
+    <Setter Property="RenderTransform" Value="none"/>
+  </Style>
+  <Style Selector="Button.nav.selected">
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBright}"/>
+  </Style>
+  <Style Selector="Button.nav.selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBright}"/>
+  </Style>
+  <Style Selector="Button.nav.selected ui|VectorIcon">
+    <Setter Property="Stroke" Value="{DynamicResource Accent}"/>
+  </Style>
+
+  <Style Selector="Button.section">
+    <Setter Property="Margin" Value="0,0,6,6"/>
+    <Setter Property="Padding" Value="10,8"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+  </Style>
+  <Style Selector="Button.section.selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+  </Style>
+  <Style Selector="Grid#PageSettings TextBlock.h2">
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style Selector="Grid#PageSettings ToggleSwitch">
+    <Setter Property="Width" Value="46"/>
   </Style>
 
   <!-- ─────────────── Поля ввода ───────────────
        Внутреннему презентеру нужен свой отступ: иначе каретка встаёт вплотную
        к первому символу и наезжает на него. -->
   <Style Selector="TextBox">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
-    <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
     <Setter Property="Padding" Value="12,9"/>
     <Setter Property="MinHeight" Value="38"/>
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
-    <Setter Property="SelectionBrush" Value="#2E4A7D"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource Selection}"/>
     <Setter Property="SelectionForegroundBrush" Value="#FFFFFF"/>
   </Style>
   <!--
@@ -235,7 +316,7 @@
     Правильное решение — убирать подсказку, как только в поле начали работать.
   -->
   <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
-    <Setter Property="Foreground" Value="{StaticResource Faint}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Faint}"/>
   </Style>
   <Style Selector="TextBox:focus /template/ TextBlock#PART_Watermark">
     <Setter Property="IsVisible" Value="False"/>
@@ -251,34 +332,35 @@
     </Setter>
   </Style>
   <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
-    <Setter Property="BorderBrush" Value="#2A3342"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
   </Style>
   <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
-    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
   </Style>
 
   <Style Selector="NumericUpDown">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="MinHeight" Value="38"/>
   </Style>
   <Style Selector="NumericUpDown /template/ TextBox">
     <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="8,8"/>
   </Style>
   <!-- Стрелки счётчика: свои, тонкие, вместо жирных системных -->
   <Style Selector="NumericUpDown /template/ RepeatButton">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="CornerRadius" Value="6"/>
   </Style>
   <Style Selector="NumericUpDown /template/ RepeatButton:pointerover">
-    <Setter Property="Background" Value="{StaticResource SurfaceHover}"/>
-    <Setter Property="Foreground" Value="{StaticResource TextBright}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextBright}"/>
   </Style>
   <Style Selector="NumericUpDown /template/ PathIcon">
     <Setter Property="Width" Value="10"/>
@@ -289,9 +371,9 @@
        Системная стрелка заменена на такой же шеврон, как в остальном
        интерфейсе, и разворачивается при открытии. -->
   <Style Selector="ComboBox">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
     <Setter Property="Padding" Value="12,8"/>
@@ -307,14 +389,14 @@
     </Setter>
   </Style>
   <Style Selector="ComboBox:pointerover /template/ Border#Background">
-    <Setter Property="BorderBrush" Value="#2A3342"/>
-    <Setter Property="Background" Value="{StaticResource SurfaceHover}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineStrong}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHover}"/>
   </Style>
   <Style Selector="ComboBox:focus /template/ Border#Background">
-    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
   </Style>
   <Style Selector="ComboBox /template/ PathIcon#DropDownGlyph">
-    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="Width" Value="11"/>
     <Setter Property="Height" Value="11"/>
     <Setter Property="Data" Value="M6.5 9.5 12 15l5.5-5.5"/>
@@ -327,27 +409,27 @@
   </Style>
   <Style Selector="ComboBox:dropdownopen /template/ PathIcon#DropDownGlyph">
     <Setter Property="RenderTransform" Value="rotate(180deg)"/>
-    <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
   </Style>
   <!-- Список раскрывается из 0.97, а не из нуля: ничто в жизни не возникает из ничего -->
   <Style Selector="ComboBox /template/ Popup#PART_Popup > Border">
-    <Setter Property="Background" Value="{StaticResource Surface}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="{StaticResource RSm}"/>
   </Style>
   <Style Selector="ComboBoxItem">
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
     <Setter Property="Padding" Value="11,8"/>
     <Setter Property="CornerRadius" Value="6"/>
     <Setter Property="Margin" Value="4,1"/>
   </Style>
   <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SurfaceHover}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHover}"/>
   </Style>
   <Style Selector="ComboBoxItem:selected /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource AccentSoft}"/>
-    <Setter Property="TextBlock.Foreground" Value="#CFE0FF"/>
+    <Setter Property="Background" Value="{DynamicResource AccentSoft}"/>
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
   </Style>
 
   <!-- ─────────────── Аккордеон ─────────────── -->
@@ -361,14 +443,14 @@
     <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Padding" Value="0,4"/>
     <Setter Property="CornerRadius" Value="8"/>
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
     <Setter Property="Cursor" Value="Hand"/>
   </Style>
   <Style Selector="Expander /template/ ToggleButton#PART_toggle:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
   </Style>
   <Style Selector="Expander /template/ ToggleButton#PART_toggle /template/ Path#ExpandCollapseChevron">
-    <Setter Property="Fill" Value="{StaticResource Muted}"/>
+    <Setter Property="Fill" Value="{DynamicResource Muted}"/>
     <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
     <Setter Property="Transitions">
       <Transitions>
@@ -381,7 +463,7 @@
        Включённый красим акцентом: на серой заливке Fluent непонятно,
        включено что-то или нет. -->
   <Style Selector="ToggleSwitch">
-    <Setter Property="Foreground" Value="{StaticResource Text}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="OnContent" Value=""/>
     <Setter Property="OffContent" Value=""/>
@@ -396,17 +478,17 @@
     </Setter>
   </Style>
   <Style Selector="ToggleSwitch:checked /template/ Border#SwitchKnobBounds">
-    <Setter Property="Background" Value="{StaticResource Accent}"/>
+    <Setter Property="Background" Value="{DynamicResource Accent}"/>
   </Style>
   <Style Selector="ToggleSwitch:checked:pointerover /template/ Border#SwitchKnobBounds">
-    <Setter Property="Background" Value="#6AA1FF"/>
+    <Setter Property="Background" Value="{DynamicResource AccentHover}"/>
   </Style>
   <Style Selector="ToggleSwitch:unchecked /template/ Border#SwitchKnobBounds">
-    <Setter Property="Background" Value="#222A36"/>
-    <Setter Property="BorderBrush" Value="#39434F"/>
+    <Setter Property="Background" Value="{DynamicResource Track}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Thumb}"/>
   </Style>
   <Style Selector="ToggleSwitch:unchecked:pointerover /template/ Border#SwitchKnobBounds">
-    <Setter Property="Background" Value="#2A3441"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHover}"/>
   </Style>
 
   <!-- ─────────────── Прокрутка ─────────────── -->
@@ -418,11 +500,11 @@
     <Setter Property="Width" Value="10"/>
   </Style>
   <Style Selector="ScrollBar:vertical /template/ Thumb">
-    <Setter Property="Background" Value="#252D3A"/>
+    <Setter Property="Background" Value="{DynamicResource Thumb}"/>
     <Setter Property="CornerRadius" Value="5"/>
   </Style>
   <Style Selector="ScrollBar:vertical /template/ Thumb:pointerover">
-    <Setter Property="Background" Value="#323C4C"/>
+    <Setter Property="Background" Value="{DynamicResource ThumbHover}"/>
   </Style>
 
   <!-- ─────────────── Метки и строки ─────────────── -->
@@ -431,8 +513,8 @@
     <Setter Property="Padding" Value="9,3"/>
   </Style>
   <Style Selector="Border.chip">
-    <Setter Property="Background" Value="{StaticResource Surface}"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+    <Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="20"/>
     <Setter Property="Padding" Value="11,5"/>
@@ -440,7 +522,7 @@
 
   <Style Selector="Border.row">
     <Setter Property="Padding" Value="14,11"/>
-    <Setter Property="BorderBrush" Value="{StaticResource LineSoft}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource LineSoft}"/>
     <Setter Property="BorderThickness" Value="0,0,0,1"/>
     <Setter Property="Transitions">
       <Transitions>
@@ -449,38 +531,18 @@
     </Setter>
   </Style>
   <Style Selector="Border.row:pointerover">
-    <Setter Property="Background" Value="{StaticResource SurfaceHi}"/>
-  </Style>
-
-  <!-- Блок «Обзора», который можно перетаскивать.
-       Схваченный блок не гасим прозрачностью: полупрозрачный серый читается как
-       «сломалось». Вместо этого слегка приподнимаем и подсвечиваем контур —
-       ощущение, что предмет взяли в руку, а не что он отвалился. -->
-  <Style Selector="Border.draggable">
-    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
-    <Setter Property="Transitions">
-      <Transitions>
-        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="0.23,1,0.32,1"/>
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Border.draggable.dragging">
-    <Setter Property="Opacity" Value="0.97"/>
-    <Setter Property="RenderTransform" Value="scale(1.012)"/>
-    <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+    <Setter Property="Background" Value="{DynamicResource SurfaceHi}"/>
   </Style>
 
   <Style Selector="Separator">
-    <Setter Property="Background" Value="{StaticResource Line}"/>
+    <Setter Property="Background" Value="{DynamicResource Line}"/>
     <Setter Property="Height" Value="1"/>
     <Setter Property="Margin" Value="0,10"/>
   </Style>
 
   <Style Selector="ProgressBar">
-    <Setter Property="Background" Value="#1B222D"/>
-    <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+    <Setter Property="Background" Value="{DynamicResource Track}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
     <Setter Property="CornerRadius" Value="20"/>
     <Setter Property="MinHeight" Value="6"/>
     <Setter Property="Height" Value="6"/>

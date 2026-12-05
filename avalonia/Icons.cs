@@ -18,6 +18,8 @@ namespace WtfNetWatch.Ui
             ["alert"] = "M10.6 4.7a1.6 1.6 0 0 1 2.8 0l7.2 12.6a1.6 1.6 0 0 1-1.4 2.4H4.8a1.6 1.6 0 0 1-1.4-2.4z M12 9.5v4.3 M12 16.8h.01",
             ["checks"] = "M3.5 6.5l1.5 1.5 3-3 M11 7h9 M3.5 12l1.5 1.5 3-3 M11 12.5h9 M3.5 17.5 5 19l3-3 M11 18h9",
             ["sliders"] = "M3.5 6h3 M10.5 6h10 M3.5 12h10 M17.5 12h3 M3.5 18h5 M12.5 18h8 M10.5 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M17.5 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M12.5 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+            ["sidebar-close"] = "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2 M9 5v14 M15.5 9.5 13 12l2.5 2.5",
+            ["sidebar-open"] = "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2 M9 5v14 M13.5 9.5 16 12l-2.5 2.5",
 
             ["wifi"] = "M3 8.7a14 14 0 0 1 18 0 M6.4 12.2a8.8 8.8 0 0 1 11.2 0 M9.6 15.7a3.8 3.8 0 0 1 4.8 0 M12 19h.01",
             ["ethernet"] = "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 9h10v5h-3v2h-4v-2H7z M10 9v2 M14 9v2",
@@ -66,7 +68,7 @@ namespace WtfNetWatch.Ui
         {
             this.geometry = geometry;
             this.weight = weight;
-            Stroke = brush ?? new SolidColorBrush(Palette.Muted);
+            if (brush != null) Stroke = brush;
             Width = Height = size;
             VerticalAlignment = VerticalAlignment.Center;
             IsHitTestVisible = false;

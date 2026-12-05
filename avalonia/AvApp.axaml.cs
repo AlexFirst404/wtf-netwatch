@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using Avalonia.Threading;
 
 namespace WtfNetWatch.Ui
@@ -19,12 +20,20 @@ namespace WtfNetWatch.Ui
         public static string ShotDir;
         public static int ShotWait = 25;
         public static int ShotW, ShotH;
-        public static bool DragTest;
+        public static string LayoutTestFile;
 
         public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
+        internal static ThemeVariant ThemeFor(string name) => name switch
+        {
+            "light" => ThemeVariant.Light,
+            "system" => ThemeVariant.Default,
+            _ => ThemeVariant.Dark
+        };
+
         public override void OnFrameworkInitializationCompleted()
         {
+            RequestedThemeVariant = ThemeFor(App.Cfg2.Theme);
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -50,7 +59,7 @@ namespace WtfNetWatch.Ui
 
                 // Режим снимка: отрисовать все страницы окна в PNG и выйти.
                 // Нужен, чтобы можно было показать интерфейс, не имея доступа к экрану.
-                if (DragTest)
+                if (LayoutTestFile != null)
                 {
                     Win.Show();
                     var dt = new DispatcherTimer { Interval = TimeSpan.FromSeconds(ShotWait) };
@@ -58,8 +67,8 @@ namespace WtfNetWatch.Ui
                     {
                         dt.Stop();
                         System.IO.File.WriteAllText(
-                            System.IO.Path.Combine(Cfg.LogDir, "dragtest.txt"),
-                            Win.DragSelfTest(), new System.Text.UTF8Encoding(true));
+                            System.IO.Path.Combine(Cfg.LogDir, LayoutTestFile),
+                            Win.LayoutSelfTest(), new System.Text.UTF8Encoding(true));
                         Shutdown(desktop);
                     };
                     dt.Start();

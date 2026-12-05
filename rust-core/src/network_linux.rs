@@ -88,14 +88,27 @@ struct Route {
     dev: String,
     gateway: String,
     prefsrc: String,
+    src: String,
     metric: u32,
 }
 
 fn tunnel_kind(info_kind: &str) -> bool {
     matches!(
         info_kind,
-        "tun" | "wireguard" | "ovpn" | "xfrm" | "vti" | "vti6"
+        "tun" | "wireguard" | "amneziawg" | "ovpn" | "ovpn-dco" | "xfrm" | "vti" | "vti6"
     )
+}
+
+fn tun_device_kind(flags: &str) -> Option<&'static str> {
+    // This sysfs attribute is exported by the kernel TUN/TAP driver. Neither
+    // a suggestive interface name nor generic POINTOPOINT/NOARP flags prove VPN.
+    let flags = flags.trim();
+    let bits = u32::from_str_radix(flags.strip_prefix("0x")?, 16).ok()?;
+    match bits & 0x3 {
+        0x1 => Some("tun"),
+        0x2 => Some("tap"),
+        _ => None,
+    }
 }
 
 fn scoped_address(value: &str, index: u32, name: &str) -> Option<String> {
@@ -193,7 +206,11 @@ fn metadata(link: Link) -> Adapter {
     let wireless = sysfs
         .as_ref()
         .is_some_and(|p| p.join("wireless").exists() || p.join("phy80211").exists());
-    let tunnel = tunnel_kind(&link.linkinfo.info_kind);
+    let tun_kind = sysfs
+        .as_ref()
+        .and_then(|path| fs::read_to_string(path.join("tun_flags")).ok())
+        .and_then(|flags| tun_device_kind(&flags));
+    let tunnel = tunnel_kind(&link.linkinfo.info_kind) || tun_kind.is_some();
     let kind = if wireless {
         "Wireless80211"
     } else if tunnel {
@@ -211,7 +228,8 @@ fn metadata(link: Link) -> Adapter {
         .collect();
     let has_flag = |flag: &str| link.flags.iter().any(|f| f == flag);
     let up = has_flag("UP")
-        && (has_flag("LOWER_UP") || matches!(link.operstate.as_str(), "UP" | "UNKNOWN"));
+        && (has_flag("LOWER_UP")
+            || (!has_flag("NO-CARRIER") && matches!(link.operstate.as_str(), "UP" | "UNKNOWN")));
     let link_mbps = sysfs
         .and_then(|p| fs::read_to_string(p.join("speed")).ok())
         .and_then(|s| s.trim().parse::<f64>().ok())
@@ -220,7 +238,11 @@ fn metadata(link: Link) -> Adapter {
         index: link.ifindex,
         ipv6_index: link.ifindex,
         name: link.ifname,
-        description: link.linkinfo.info_kind,
+        description: if link.linkinfo.info_kind.is_empty() {
+            tun_kind.unwrap_or_default().into()
+        } else {
+            link.linkinfo.info_kind
+        },
         kind: kind.into(),
         up,
         addresses,
@@ -403,10 +425,18 @@ pub fn snapshot() -> Context {
         ..Default::default()
     };
 
-    let mut selected_index = None;
+    let mut selected_route: Option<(usize, &str, &str, Route)> = None;
     let mut route_results = 0;
     for (family, target) in CONTROL_ADDRESSES {
-        let result = commands.run("ip", &["-j", family, "route", "get", target]);
+        // Match our HTTPS probes, including policy rules restricted to TCP/443.
+        // The kernel also applies UID rules to this local route lookup; guessing
+        // from the main table's default would miss wg-quick and split routing.
+        let result = commands.run(
+            "ip",
+            &[
+                "-j", family, "route", "get", target, "ipproto", "tcp", "dport", "443",
+            ],
+        );
         let Ok(output) = result else { continue };
         if !output.status.success() {
             let error = String::from_utf8_lossy(&output.stderr);
@@ -426,14 +456,31 @@ pub fn snapshot() -> Context {
         let Some(index) = context.adapters.iter().position(|a| a.name == route.dev) else {
             continue;
         };
+        // If only one address family uses the tunnel, monitor that concrete
+        // route. VpnTunnel describes RouteTarget/ExitIf, not all machine traffic.
+        // A tunnel used solely for unrelated subnets remains only VpnActive.
+        if selected_route.as_ref().is_none_or(|(current, _, _, _)| {
+            !context.adapters[*current].tunnel && context.adapters[index].tunnel
+        }) {
+            selected_route = Some((index, family, target, route));
+        }
+    }
+    let selected_index = selected_route.as_ref().map(|(index, _, _, _)| *index);
+    if let Some((index, family, target, route)) = selected_route {
         let adapter = &context.adapters[index];
         context.route_target = target.to_owned();
-        context.exit_ip =
-            scoped_address(&route.prefsrc, adapter.index, &adapter.name).unwrap_or_default();
+        let source = if route.prefsrc.is_empty() {
+            &route.src
+        } else {
+            &route.prefsrc
+        };
+        context.exit_ip = scoped_address(source, adapter.index, &adapter.name).unwrap_or_default();
         context.gateway =
             scoped_address(&route.gateway, adapter.index, &adapter.name).unwrap_or_default();
         context.route_prefix = commands
-            .ip::<Vec<Route>>(&[family, "route", "get", "fibmatch", target])
+            .ip::<Vec<Route>>(&[
+                family, "route", "get", "fibmatch", target, "ipproto", "tcp", "dport", "443",
+            ])
             .and_then(|routes| routes.into_iter().next())
             .map(|r| r.dst)
             .filter(|s| !s.is_empty())
@@ -441,8 +488,6 @@ pub fn snapshot() -> Context {
         if context.route_prefix == "default" {
             context.route_prefix = if family == "-4" { "0.0.0.0/0" } else { "::/0" }.into();
         }
-        selected_index = Some(index);
-        break;
     }
     if !context.route_available && route_results < CONTROL_ADDRESSES.len() {
         context.available = false;
@@ -560,11 +605,381 @@ mod tests {
     #[test]
     fn only_known_tunnel_link_kinds_affect_the_vpn_decision() {
         assert!(tunnel_kind("wireguard"));
+        assert!(tunnel_kind("amneziawg"));
+        assert!(tunnel_kind("ovpn"));
+        assert!(tunnel_kind("ovpn-dco"));
         assert!(tunnel_kind("tun"));
         assert!(!tunnel_kind("sit"));
         assert!(!tunnel_kind("ppp")); // PPP may be the internet uplink itself.
         assert!(!tunnel_kind("bridge"));
         assert!(!tunnel_kind("veth"));
+    }
+
+    #[test]
+    fn kernel_tun_flags_require_an_actual_tun_or_tap_device() {
+        assert_eq!(tun_device_kind("0x1001\n"), Some("tun"));
+        assert_eq!(tun_device_kind("0x1002\n"), Some("tap"));
+        assert_eq!(tun_device_kind("0x5101"), Some("tun"));
+        for value in ["", "UP,POINTOPOINT", "0x0", "0x3", "0x1000", "garbage"] {
+            assert_eq!(tun_device_kind(value), None);
+        }
+    }
+
+    #[test]
+    fn arbitrary_names_and_legacy_drivers_use_kernel_link_kind() {
+        for kind in ["tun", "wireguard", "amneziawg", "ovpn", "ovpn-dco", "xfrm"] {
+            let link: Link = serde_json::from_value(serde_json::json!({
+                "ifindex":9001,"ifname":"friend-custom","link_type":"none",
+                "flags":["UP","POINTOPOINT","LOWER_UP"],"operstate":"UNKNOWN",
+                "linkinfo":{"info_kind":kind},
+                "addr_info":[{"local":"10.88.0.2","scope":"global"}]
+            }))
+            .unwrap();
+            let adapter = metadata(link);
+            assert!(adapter.tunnel && adapter.up, "driver {kind}");
+            assert_eq!(adapter.kind, "Tunnel");
+        }
+    }
+
+    #[test]
+    fn names_and_point_to_point_flags_alone_do_not_prove_a_vpn() {
+        for kind in ["dummy", "bridge", "veth", "ppp", "sit", ""] {
+            let link: Link = serde_json::from_value(serde_json::json!({
+                "ifindex":9002,"ifname":"wg-vpn-tun","link_type":"none",
+                "flags":["UP","POINTOPOINT","NOARP"],"operstate":"UNKNOWN",
+                "linkinfo":{"info_kind":kind}
+            }))
+            .unwrap();
+            assert!(!metadata(link).tunnel, "driver {kind}");
+        }
+    }
+
+    #[test]
+    fn disconnected_persistent_tun_is_detected_but_not_active() {
+        for state in ["DOWN", "UNKNOWN"] {
+            let link: Link = serde_json::from_value(serde_json::json!({
+                "ifindex":9003,"ifname":"friend-inactive","link_type":"none",
+                "flags":["NO-CARRIER","POINTOPOINT","NOARP","UP"],"operstate":state,
+                "linkinfo":{"info_kind":"tun"}
+            }))
+            .unwrap();
+            let adapter = metadata(link);
+            assert!(adapter.tunnel);
+            assert!(!adapter.up);
+        }
+    }
+
+    // Explicitly opt in: this regression test creates devices/routes only in a
+    // disposable network namespace, and sysfs mounts only in a private mount
+    // namespace. It never needs a VPN peer, keys or external network access.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    #[ignore = "requires root/CAP_SYS_ADMIN, iproute2 and unshare"]
+    fn kernel_namespace_regressions() {
+        const TEST: &str = "network::linux::tests::kernel_namespace_regressions";
+        if let Ok(case) = env::var("NETWATCH_LINUX_CASE") {
+            namespace_case(&case);
+            return;
+        }
+        for case in [
+            "tun-custom",
+            "tap-custom",
+            "wireguard-policy",
+            "https-policy",
+            "private-split",
+            "ipv6-tunnel",
+            "ipv6-https-policy",
+            "inactive-tun",
+            "suggestive-ethernet-name",
+            "no-default-route",
+        ] {
+            let output = Command::new("unshare")
+                .args(["--net", "--mount", "--fork", "--propagation", "private"])
+                .arg(env::current_exe().unwrap())
+                .args(["--exact", TEST, "--ignored", "--nocapture"])
+                .env("NETWATCH_LINUX_CASE", case)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{case}:\n{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            println!("PASS Linux namespace: {case}");
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn namespace_case(case: &str) {
+        use std::os::fd::AsRawFd;
+        assert!(env::var_os("NETWATCH_LINUX_CASE").is_some());
+        assert_ne!(
+            fs::read_link("/proc/self/ns/net").unwrap(),
+            fs::read_link("/proc/1/ns/net").unwrap(),
+            "refusing to alter the host network namespace"
+        );
+        // unshare made mount propagation private before this helper was started.
+        command("mount", &["-t", "sysfs", "sysfs", "/sys"]);
+        command("ip", &["link", "add", "uplink0", "type", "dummy"]);
+        command("ip", &["link", "set", "uplink0", "up"]);
+        command("ip", &["address", "add", "192.0.2.2/24", "dev", "uplink0"]);
+        if case != "no-default-route" {
+            command(
+                "ip",
+                &[
+                    "route",
+                    "add",
+                    "default",
+                    "via",
+                    "192.0.2.1",
+                    "dev",
+                    "uplink0",
+                    "metric",
+                    "100",
+                ],
+            );
+        }
+        let tunnel_name = "friend-custom";
+        let mut tun_file = None;
+        if case == "wireguard-policy" {
+            command("ip", &["link", "add", tunnel_name, "type", "wireguard"]);
+        } else if case == "suggestive-ethernet-name" {
+            command("ip", &["link", "set", "uplink0", "name", "wg-vpn-tun"]);
+        } else if case != "no-default-route" {
+            let tap = case == "tap-custom";
+            if case == "inactive-tun" {
+                command("ip", &["tuntap", "add", "dev", tunnel_name, "mode", "tun"]);
+            } else {
+                // Create the interface with a live userspace endpoint. Only the
+                // inactive case is persistent without an attached descriptor.
+                let file = fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .open("/dev/net/tun")
+                    .unwrap();
+                let mut ifreq = [0u8; 40];
+                ifreq[..tunnel_name.len()].copy_from_slice(tunnel_name.as_bytes());
+                let flags: u16 = 0x1000 | if tap { 0x2 } else { 0x1 };
+                ifreq[16..18].copy_from_slice(&flags.to_ne_bytes());
+                unsafe extern "C" {
+                    fn ioctl(
+                        fd: std::ffi::c_int,
+                        request: std::ffi::c_ulong,
+                        arg: *mut std::ffi::c_void,
+                    ) -> std::ffi::c_int;
+                }
+                let result =
+                    unsafe { ioctl(file.as_raw_fd(), 0x400454ca, ifreq.as_mut_ptr().cast()) };
+                assert_eq!(result, 0, "TUNSETIFF: {}", io::Error::last_os_error());
+                tun_file = Some(file);
+            }
+        }
+        if !matches!(case, "suggestive-ethernet-name" | "no-default-route") {
+            command(
+                "ip",
+                &["address", "add", "10.88.0.2/24", "dev", tunnel_name],
+            );
+            command("ip", &["link", "set", tunnel_name, "up"]);
+        }
+        if case == "inactive-tun" {
+            // Linkwatch publishes operstate asynchronously after descriptor close.
+            let state_path = interface_path(tunnel_name).unwrap().join("operstate");
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while fs::read_to_string(&state_path).unwrap().trim() != "down" {
+                assert!(Instant::now() < deadline, "inactive TUN did not settle");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        match case {
+            "tun-custom" | "tap-custom" => {
+                command("ip", &["route", "replace", "default", "dev", tunnel_name]);
+                // Simulate older/minimal link JSON without info_kind; the real
+                // namespace kernel sysfs still positively identifies TUN/TAP.
+                let commands = Commands(Instant::now() + Duration::from_secs(2));
+                let mut links = commands
+                    .ip::<Vec<Link>>(&["-d", "address", "show", "dev", tunnel_name])
+                    .unwrap();
+                links[0].linkinfo = LinkInfo::default();
+                assert!(metadata(links.remove(0)).tunnel);
+            }
+            "wireguard-policy" => {
+                command(
+                    "ip",
+                    &[
+                        "route",
+                        "add",
+                        "default",
+                        "dev",
+                        tunnel_name,
+                        "table",
+                        "51820",
+                    ],
+                );
+                command(
+                    "ip",
+                    &[
+                        "rule",
+                        "add",
+                        "pref",
+                        "1000",
+                        "lookup",
+                        "main",
+                        "suppress_prefixlength",
+                        "0",
+                    ],
+                );
+                command(
+                    "ip",
+                    &[
+                        "rule", "add", "pref", "1001", "not", "fwmark", "51820", "lookup", "51820",
+                    ],
+                );
+            }
+            "https-policy" => {
+                command(
+                    "ip",
+                    &[
+                        "route",
+                        "add",
+                        "default",
+                        "dev",
+                        tunnel_name,
+                        "table",
+                        "123",
+                    ],
+                );
+                command(
+                    "ip",
+                    &[
+                        "rule", "add", "pref", "100", "ipproto", "tcp", "dport", "443", "lookup",
+                        "123",
+                    ],
+                );
+            }
+            "private-split" => {
+                command("ip", &["route", "add", "10.99.0.0/16", "dev", tunnel_name]);
+            }
+            "ipv6-tunnel" | "ipv6-https-policy" => {
+                command(
+                    "ip",
+                    &[
+                        "-6",
+                        "address",
+                        "add",
+                        "fd77::2/64",
+                        "dev",
+                        tunnel_name,
+                        "nodad",
+                    ],
+                );
+                if case == "ipv6-tunnel" {
+                    command("ip", &["-6", "route", "add", "default", "dev", tunnel_name]);
+                } else {
+                    command(
+                        "ip",
+                        &[
+                            "-6",
+                            "address",
+                            "add",
+                            "2001:db8:2::2/64",
+                            "dev",
+                            "uplink0",
+                            "nodad",
+                        ],
+                    );
+                    command(
+                        "ip",
+                        &[
+                            "-6",
+                            "route",
+                            "add",
+                            "default",
+                            "via",
+                            "2001:db8:2::1",
+                            "dev",
+                            "uplink0",
+                        ],
+                    );
+                    command(
+                        "ip",
+                        &[
+                            "-6",
+                            "route",
+                            "add",
+                            "default",
+                            "dev",
+                            tunnel_name,
+                            "table",
+                            "123",
+                        ],
+                    );
+                    command(
+                        "ip",
+                        &[
+                            "-6", "rule", "add", "pref", "100", "ipproto", "tcp", "dport", "443",
+                            "lookup", "123",
+                        ],
+                    );
+                }
+            }
+            _ => {}
+        }
+        let context = snapshot();
+        assert!(context.available, "{case}: {}", context.error);
+        if case == "no-default-route" {
+            assert!(!context.route_available && context.selected.is_none());
+            return;
+        }
+        assert!(context.route_available);
+        let selected = context.selected.as_ref().unwrap();
+        if matches!(
+            case,
+            "private-split" | "inactive-tun" | "suggestive-ethernet-name"
+        ) {
+            assert!(!context.vpn_tunnel, "{case}: {context:?}");
+            assert_eq!(
+                context.vpn_active,
+                case == "private-split",
+                "{case}: {context:?}"
+            );
+            assert_eq!(
+                selected.name,
+                if case == "suggestive-ethernet-name" {
+                    "wg-vpn-tun"
+                } else {
+                    "uplink0"
+                }
+            );
+        } else {
+            assert!(
+                context.vpn_active && context.vpn_tunnel,
+                "{case}: {context:?}"
+            );
+            assert_eq!(selected.name, tunnel_name);
+            assert_eq!(context.vpn_name, tunnel_name);
+            assert_eq!(context.physical.as_ref().unwrap().name, "uplink0");
+            if case.starts_with("ipv6-") {
+                assert_eq!(context.route_target, CONTROL_ADDRESSES[1].1);
+                assert_eq!(context.exit_ip, "fd77::2");
+                assert_eq!(context.route_prefix, "::/0");
+            } else {
+                assert_eq!(context.route_target, CONTROL_ADDRESSES[0].1);
+                assert_eq!(context.exit_ip, "10.88.0.2");
+                assert_eq!(context.route_prefix, "0.0.0.0/0");
+            }
+        }
+        drop(tun_file);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn command(name: &str, args: &[&str]) {
+        let result = Command::new(name).args(args).output().unwrap();
+        assert!(
+            result.status.success(),
+            "{name} {args:?}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
 
     #[test]

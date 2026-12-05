@@ -23,6 +23,10 @@ namespace WtfNetWatch
         public bool MinimizeToTray = true;
         public bool StartMinimized = false;
         public bool CloseToTray = true;
+        public string Theme = "dark";
+        public bool SidebarCollapsed = false;
+        public bool MotionEnabled = true;
+        public bool AutoCheckUpdates = true;
 
         // ── уведомления (свои, не системные)
         public bool NotifyOnOutage = true;
@@ -55,8 +59,10 @@ namespace WtfNetWatch
         // ── хранение логов
         public int LogKeepDays = 14;
 
-        // ── порядок блоков на «Обзоре» (перетаскиваются мышью)
+        // ── макет «Обзора»
         public string OverviewOrder = "status,pulse,timeline,kpis,tiles,path";
+        public string OverviewHidden = "";
+        public int OverviewColumns = 1;
 
         public static string FilePath;
 
@@ -96,6 +102,10 @@ namespace WtfNetWatch
                         case "minimizetotray": s.MinimizeToTray = Bool(v, s.MinimizeToTray); break;
                         case "startminimized": s.StartMinimized = Bool(v, s.StartMinimized); break;
                         case "closetotray": s.CloseToTray = Bool(v, s.CloseToTray); break;
+                        case "theme": s.Theme = v; break;
+                        case "sidebarcollapsed": s.SidebarCollapsed = Bool(v, s.SidebarCollapsed); break;
+                        case "motionenabled": s.MotionEnabled = Bool(v, s.MotionEnabled); break;
+                        case "autocheckupdates": s.AutoCheckUpdates = Bool(v, s.AutoCheckUpdates); break;
                         case "notifyonoutage": s.NotifyOnOutage = Bool(v, s.NotifyOnOutage); break;
                         case "notifyonrecover": s.NotifyOnRecover = Bool(v, s.NotifyOnRecover); break;
                         case "notifyonlatency": s.NotifyOnLatency = Bool(v, s.NotifyOnLatency); break;
@@ -108,6 +118,8 @@ namespace WtfNetWatch
                         case "alertjitterms": s.AlertJitterMs = Int(v, s.AlertJitterMs); break;
                         case "alertlosspct": s.AlertLossPct = Int(v, s.AlertLossPct); break;
                         case "overvieworder": s.OverviewOrder = v; break;
+                        case "overviewhidden": s.OverviewHidden = v; break;
+                        case "overviewcolumns": s.OverviewColumns = Int(v, s.OverviewColumns); break;
                         case "speedtestenabled": s.SpeedTestEnabled = Bool(v, s.SpeedTestEnabled); break;
                         case "speedtestminutes": s.SpeedTestMinutes = Int(v, s.SpeedTestMinutes); break;
                         case "sitecheckenabled": s.SiteCheckEnabled = Bool(v, s.SiteCheckEnabled); break;
@@ -123,9 +135,14 @@ namespace WtfNetWatch
             return s;
         }
 
-        public void Save()
+        public Settings Copy() => (Settings)MemberwiseClone();
+        public void Save() => TrySave();
+
+        public bool TrySave()
         {
             Clamp();
+            if (string.IsNullOrEmpty(FilePath)) return false;
+            string staged = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 var sb = new StringBuilder();
@@ -138,6 +155,10 @@ namespace WtfNetWatch
                 sb.AppendLine("minimizeToTray=" + B(MinimizeToTray));
                 sb.AppendLine("startMinimized=" + B(StartMinimized));
                 sb.AppendLine("closeToTray=" + B(CloseToTray));
+                sb.AppendLine("theme=" + Theme);
+                sb.AppendLine("sidebarCollapsed=" + B(SidebarCollapsed));
+                sb.AppendLine("motionEnabled=" + B(MotionEnabled));
+                sb.AppendLine("autoCheckUpdates=" + B(AutoCheckUpdates));
                 sb.AppendLine();
                 sb.AppendLine("notifyOnOutage=" + B(NotifyOnOutage));
                 sb.AppendLine("notifyOnRecover=" + B(NotifyOnRecover));
@@ -153,6 +174,8 @@ namespace WtfNetWatch
                 sb.AppendLine("alertLossPct=" + AlertLossPct.ToString(Cfg.Inv));
                 sb.AppendLine();
                 sb.AppendLine("overviewOrder=" + OverviewOrder);
+                sb.AppendLine("overviewHidden=" + OverviewHidden);
+                sb.AppendLine("overviewColumns=" + OverviewColumns.ToString(Cfg.Inv));
                 sb.AppendLine();
                 sb.AppendLine("speedTestEnabled=" + B(SpeedTestEnabled));
                 sb.AppendLine("speedTestMinutes=" + SpeedTestMinutes.ToString(Cfg.Inv));
@@ -160,11 +183,15 @@ namespace WtfNetWatch
                 sb.AppendLine("siteCheckEnabled=" + B(SiteCheckEnabled));
                 sb.AppendLine("siteCheckMinutes=" + SiteCheckMinutes.ToString(Cfg.Inv));
                 foreach (string u in Sites) sb.AppendLine("site=" + u);
+                if (Sites.Count == 0) sb.AppendLine("site=");
                 sb.AppendLine();
                 sb.AppendLine("logKeepDays=" + LogKeepDays.ToString(Cfg.Inv));
-                File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(true));
+                File.WriteAllText(staged, sb.ToString(), new UTF8Encoding(true));
+                File.Move(staged, FilePath, overwrite: true);
+                return true;
             }
-            catch { }
+            catch { return false; }
+            finally { try { File.Delete(staged); } catch { } }
         }
 
         void Clamp()
@@ -186,6 +213,8 @@ namespace WtfNetWatch
             if (AlertLossPct > 100) AlertLossPct = 100;
             if (string.IsNullOrWhiteSpace(NotifyCorner)) NotifyCorner = "br";
             if (string.IsNullOrWhiteSpace(OverviewOrder)) OverviewOrder = "status,pulse,timeline,kpis,tiles,path";
+            OverviewColumns = OverviewColumns == 2 ? 2 : 1;
+            Theme = Theme is "light" or "system" ? Theme : "dark";
         }
 
         // Настройки, влияющие на сбор, применяем в общую конфигурацию.

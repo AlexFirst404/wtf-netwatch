@@ -9,24 +9,38 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Styling;
 
 namespace WtfNetWatch.Ui
 {
     static class Palette
     {
-        public static readonly Color Bg = Color.Parse("#0B0E13");
-        public static readonly Color Surface = Color.Parse("#12161D");
-        public static readonly Color Line = Color.Parse("#1E2531");
-        public static readonly Color Text = Color.Parse("#DDE3EA");
-        public static readonly Color Muted = Color.Parse("#7D8795");
-        public static readonly Color Faint = Color.Parse("#525C6B");
-        public static readonly Color Accent = Color.Parse("#4C8DFF");
-        public static readonly Color Ok = Color.Parse("#34D399");
-        public static readonly Color Warn = Color.Parse("#FBBF24");
-        public static readonly Color Part = Color.Parse("#FB923C");
-        public static readonly Color Bad = Color.Parse("#F87171");
-        public static readonly Color BadDeep = Color.Parse("#DC2626");
-        public static readonly Color Purple = Color.Parse("#A78BFA");
+        static readonly Dictionary<(ThemeVariant, string), Color> colors = new();
+
+        static Color FromTheme(string key, uint fallback)
+        {
+            var app = Application.Current;
+            var variant = app?.ActualThemeVariant ?? ThemeVariant.Dark;
+            if (colors.TryGetValue((variant, key), out var color)) return color;
+            if (app != null && app.TryGetResource(key, variant, out var value) && value is ISolidColorBrush brush)
+                return colors[(variant, key)] = brush.Color;
+            return Color.FromUInt32(0xFF000000 | fallback);
+        }
+
+        public static Color Bg => FromTheme(nameof(Bg), 0x0B0E13);
+        public static Color Surface => FromTheme(nameof(Surface), 0x12161D);
+        public static Color PanelInset => FromTheme(nameof(PanelInset), 0x0E131A);
+        public static Color Line => FromTheme(nameof(Line), 0x1E2531);
+        public static Color Text => FromTheme(nameof(Text), 0xDDE3EA);
+        public static Color Muted => FromTheme(nameof(Muted), 0x8D99A9);
+        public static Color Faint => FromTheme(nameof(Faint), 0x778598);
+        public static Color Accent => FromTheme(nameof(Accent), 0x4C8DFF);
+        public static Color Ok => FromTheme(nameof(Ok), 0x34D399);
+        public static Color Warn => FromTheme(nameof(Warn), 0xFBBF24);
+        public static Color Part => FromTheme(nameof(Part), 0xFB923C);
+        public static Color Bad => FromTheme(nameof(Bad), 0xF87171);
+        public static Color BadDeep => FromTheme(nameof(BadDeep), 0xDC2626);
+        public static Color Purple => FromTheme(nameof(Purple), 0xA78BFA);
 
         public static Color Sev(int s)
         {
@@ -188,7 +202,7 @@ namespace WtfNetWatch.Ui
                 double bx = hx + 12; if (bx + w > plot.Right) bx = hx - w - 12;
                 bx = Math.Max(plot.X, bx);
                 double by = plot.Y + 4;
-                g.DrawRectangle(Palette.B(Color.Parse("#0E131A"), 0.96), new Pen(Palette.B(Palette.Line), 1),
+                g.DrawRectangle(Palette.B(Palette.PanelInset, 0.96), new Pen(Palette.B(Palette.Line), 1),
                                 new Rect(bx, by, w, h), 8, 8);
                 double ty = by + 4;
                 foreach (var l in lines) { var t = Fmt(l, 11, Palette.Text); g.DrawText(t, new Point(bx + 9, ty)); ty += t.Height; }
