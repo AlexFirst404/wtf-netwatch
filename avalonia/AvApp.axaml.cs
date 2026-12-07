@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -37,12 +38,26 @@ namespace WtfNetWatch.Ui
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                // Регистрируем до ранних выходов режима снимков/самопроверки.
+                desktop.ShutdownRequested += (_, request) =>
+                {
+                    // Avalonia is already closing the windows. Mark the exit before
+                    // their Closed events can request another shutdown.
+                    if (!request.Cancel) BeginShutdown();
+                };
+                var terminationSignal = OperatingSystem.IsLinux()
+                    ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
+                    {
+                        signal.Cancel = true;
+                        Dispatcher.UIThread.Post(() => Shutdown(desktop), DispatcherPriority.Send);
+                    })
+                    : null;
                 desktop.Exit += (_, __) =>
                 {
-                    try { Tools2.CancelActive(); }
+                    terminationSignal?.Dispose();
+                    try { Collector.Stop = true; }
                     catch (Exception ex) { App.LogCrash(ex); }
-                    finally { Collector.Stop = true; tray?.Dispose(); }
+                    try { tray?.Dispose(); }
+                    catch (Exception ex) { App.LogCrash(ex); }
                 };
 
                 Store.EnsureFiles();
@@ -97,12 +112,17 @@ namespace WtfNetWatch.Ui
 
         static bool shuttingDown;
         internal static bool TrayAvailable() => tray != null && LinuxDesktop.HasTrayHost();
-        static void Shutdown(IClassicDesktopStyleApplicationLifetime desktop)
+        static bool BeginShutdown()
         {
-            if (shuttingDown) return;
+            if (shuttingDown) return false;
             shuttingDown = true;
             Win?.PrepareShutdown();
-            desktop.Shutdown();
+            return true;
+        }
+
+        static void Shutdown(IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            if (BeginShutdown()) desktop.Shutdown();
         }
 
         void BuildTray(IClassicDesktopStyleApplicationLifetime desktop)

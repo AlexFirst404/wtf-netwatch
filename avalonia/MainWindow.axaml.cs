@@ -1513,6 +1513,7 @@ namespace WtfNetWatch.Ui
 
         public void PrepareShutdown()
         {
+            if (closingForReal) return;
             closingForReal = true;
             timer?.Stop();
             StopUpdates();
@@ -1521,7 +1522,8 @@ namespace WtfNetWatch.Ui
 
         void OnClosing(object sender, WindowClosingEventArgs e)
         {
-            if (!closingForReal && App.Cfg2.CloseToTray && AvApp.TrayAvailable())
+            if (!closingForReal && e.CloseReason == WindowCloseReason.WindowClosing
+                && !e.IsProgrammatic && App.Cfg2.CloseToTray && AvApp.TrayAvailable())
             {
                 e.Cancel = true;
                 Hide();

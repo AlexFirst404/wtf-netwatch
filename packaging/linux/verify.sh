@@ -24,6 +24,26 @@ grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$work/check.json"
 xvfb-run -a -s '-screen 0 1280x900x24' \
     timeout 45 wtf-netwatch --shot "$work/screens" --shotwait 8 --shotsize 1200 800
 test "$(find "$work/screens" -maxdepth 1 -name '*.png' -size +0c | wc -l)" -ge 5
+
+# Terminate a separate desktop instance while monitoring is active. Its exit
+# code and final journal event must show that it finished its normal cleanup.
+XDG_STATE_HOME="$work/term-state" xvfb-run -a timeout -k 3 20 bash -ec '
+    wtf-netwatch --show &
+    pid=$!
+    trap "kill -KILL $pid 2>/dev/null || true" EXIT
+    log="$XDG_STATE_HOME/wtf-netwatch/logs"
+    for ((attempt=0; attempt<100; attempt++)); do
+        if grep -qs "Rust-ядро запущено" "$log"/netwatch-core-*.jsonl; then break; fi
+        kill -0 "$pid"
+        sleep .1
+    done
+    grep -qs "Rust-ядро запущено" "$log"/netwatch-core-*.jsonl
+    kill -TERM "$pid"
+    wait "$pid"
+    trap - EXIT
+    grep -qs "Наблюдение остановлено" "$log"/netwatch-core-*.jsonl
+'
+
 test -s "$XDG_CONFIG_HOME/wtf-netwatch/settings.ini"
 test -d "$XDG_STATE_HOME/wtf-netwatch/logs"
-echo 'Desktop launcher, autostart, diagnostics and GUI rendering passed'
+echo 'Desktop launcher, autostart, diagnostics, GUI rendering and SIGTERM shutdown passed'

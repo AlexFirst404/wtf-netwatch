@@ -13,15 +13,15 @@ NetWatch показывает доступность интернета, зад�
 
 ## Скачать
 
-| Система x86_64 | Файл v4.7.0 | Установка или запуск |
+| Система x86_64 | Файл v4.7.1 | Установка или запуск |
 | --- | --- | --- |
-| Windows 10/11 | [WTF-NetWatch.exe](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/WTF-NetWatch.exe) | Запустите EXE |
-| Debian 12/13 и Ubuntu 22.04/24.04/26.04 | [.deb](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/wtf-netwatch_4.7.0-1_amd64.deb) | `sudo apt install ./wtf-netwatch_4.7.0-1_amd64.deb` |
-| Arch Linux и CachyOS | [.pkg.tar.zst](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/wtf-netwatch-4.7.0-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./wtf-netwatch-4.7.0-1-x86_64.pkg.tar.zst` |
+| Windows 10/11 | [WTF-NetWatch.exe](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.1/WTF-NetWatch.exe) | Запустите EXE |
+| Debian 12/13 и Ubuntu 22.04/24.04/26.04 | [.deb](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.1/wtf-netwatch_4.7.1-1_amd64.deb) | `sudo apt install ./wtf-netwatch_4.7.1-1_amd64.deb` |
+| Arch Linux и CachyOS | [.pkg.tar.zst](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.1/wtf-netwatch-4.7.1-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./wtf-netwatch-4.7.1-1-x86_64.pkg.tar.zst` |
 
 После установки на Linux откройте NetWatch в меню приложений или выполните `wtf-netwatch`. Для графического окна нужна сессия X11 или XWayland. Значок в трее доступен в окружениях с поддержкой StatusNotifierItem. В готовые сборки уже входят .NET и сетевое ядро.
 
-[Релиз v4.7.0](https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.7.0) · [Контрольные суммы SHA-256](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.0/SHA256SUMS) · [Все версии](https://github.com/AlexFirst404/wtf-netwatch/releases)
+[Релиз v4.7.1](https://github.com/AlexFirst404/wtf-netwatch/releases/tag/v4.7.1) · [Контрольные суммы SHA-256](https://github.com/AlexFirst404/wtf-netwatch/releases/download/v4.7.1/SHA256SUMS) · [Все версии](https://github.com/AlexFirst404/wtf-netwatch/releases)
 
 ## Возможности
 
