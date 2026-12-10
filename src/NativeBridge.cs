@@ -127,12 +127,14 @@ namespace WtfNetWatch
             }
         }
 
-        internal static T Tool<T>(string action, object parameters, Action<JsonElement> progress = null)
+        internal static T Tool<T>(string action, object parameters, Action<JsonElement> progress = null,
+            Func<bool> cancellationRequested = null)
         {
             string id = Guid.NewGuid().ToString("N");
             jobs[id] = progress ?? (_ => { });
             try
             {
+                if (cancellationRequested?.Invoke() == true) throw new OperationCanceledException();
                 var fields = JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, JsonElement>>(
                     JsonSerializer.Serialize(parameters, Json), Json);
                 fields["action"] = JsonSerializer.SerializeToElement(action);

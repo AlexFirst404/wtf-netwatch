@@ -28,6 +28,8 @@ const HEADER_LIMIT: usize = 64 * 1024;
 const SPEED_CAP: u64 = 25 * 1024 * 1024;
 #[path = "speed_test.rs"]
 mod speed_test;
+#[path = "stability_test.rs"]
+mod stability_test;
 #[derive(Default)]
 struct Jobs {
     active: HashMap<String, CancellationToken>,
@@ -150,6 +152,12 @@ fn request_summary(request: &Value) -> Value {
     if let Some(value) = request["icmp"].as_bool() {
         safe["icmp"] = json!(value);
     }
+    if request["continuous"].as_bool() == Some(true) {
+        safe["continuous"] = json!(true);
+    }
+    if request["action"] == "speed" && request["mode"] == "full" {
+        safe["extended"] = json!(request["extended"] == true);
+    }
     safe
 }
 
@@ -204,19 +212,8 @@ async fn execute_inner(request: &Value) -> Result<Value, String> {
             )
             .await
         }
-        "stability" | "ping" => {
-            stability(
-                request["target"].as_str().unwrap_or("1.1.1.1"),
-                number(request, "count", 30, 1, 150) as usize,
-                action == "ping" || request["icmp"].as_bool().unwrap_or(false),
-                &token,
-                &id,
-            )
-            .await
-        }
-        "speed" if request["mode"] == "full" => {
-            speed_test::full(number(request, "seconds", 12, 3, 20), &token, &id).await
-        }
+        "stability" | "ping" => stability_test::run(request, action == "ping", &token, &id).await,
+        "speed" if request["mode"] == "full" => speed_test::full(request, &token, &id).await,
         "speed" => speed(number(request, "seconds", 10, 3, 30), &token, &id).await,
         _ => Err("Неизвестный инструмент".into()),
     }
@@ -841,26 +838,6 @@ fn mean(values: &[f64]) -> Option<f64> {
     }
 }
 
-fn metrics(samples: &[Option<f64>]) -> Value {
-    let values: Vec<f64> = samples.iter().flatten().copied().collect();
-    let mut sorted = values.clone();
-    sorted.sort_by(f64::total_cmp);
-    let differences: Vec<f64> = samples
-        .windows(2)
-        .filter_map(|p| Some((p[1]? - p[0]?).abs()))
-        .collect();
-    let p95 = if sorted.is_empty() {
-        0.0
-    } else {
-        sorted[((sorted.len() as f64 * 0.95).ceil() as usize).saturating_sub(1)]
-    };
-    json!({"Sent":samples.len(),"Received":values.len(),"Min":sorted.first().copied().unwrap_or(0.0),
-        "Max":sorted.last().copied().unwrap_or(0.0),"Avg":mean(&values).unwrap_or(0.0),"P95":p95,
-        "Jitter":mean(&differences).unwrap_or(0.0),"JitterKnown":!differences.is_empty(),
-        "LossPct":if samples.is_empty(){0.0}else{round((samples.len()-values.len()) as f64*100.0/samples.len() as f64)},
-        "Samples":samples})
-}
-
 async fn https_latency(
     url: &Url,
     token: &CancellationToken,
@@ -873,98 +850,6 @@ async fn https_latency(
         return Err("Контрольный сервис вернул ошибку".into());
     }
     Ok(ms(start))
-}
-
-async fn stability(
-    input: &str,
-    count: usize,
-    icmp: bool,
-    token: &CancellationToken,
-    id: &str,
-) -> Result<Value, String> {
-    let name = host(input)?;
-    enum Target {
-        Icmp(String),
-        Https(Url),
-    }
-    let target = if icmp {
-        let address = resolve(&name, 0, token, Instant::now() + Duration::from_secs(4)).await?[0];
-        Target::Icmp(address_host(address))
-    } else {
-        let authority = if name.parse::<std::net::Ipv6Addr>().is_ok() {
-            format!("[{name}]")
-        } else {
-            name.clone()
-        };
-        Target::Https(parse_url(&format!("https://{authority}/"))?)
-    };
-    let total_deadline = Instant::now() + Duration::from_secs(180);
-    let mut samples = Vec::new();
-    let mut failures = Vec::new();
-    let mut probe_errors = 0;
-    for index in 0..count {
-        if token.is_cancelled() || Instant::now() >= total_deadline {
-            break;
-        }
-        let probe_deadline = total_deadline.min(Instant::now() + Duration::from_millis(2200));
-        let result = match &target {
-            Target::Icmp(ip) => bounded(token, probe_deadline, crate::probes::ping(ip, 1200)).await,
-            Target::Https(url) => https_latency(url, token, probe_deadline).await.map(Some),
-        };
-        if token.is_cancelled() {
-            break;
-        }
-        if let Err(reason) = &result {
-            probe_errors += 1;
-            if failures.len() < 3 && !failures.contains(reason) {
-                failures.push(reason.clone());
-            }
-        }
-        samples.push(result.ok().flatten());
-        progress(
-            id,
-            json!({"fraction":(index+1) as f64/count as f64,"sent":index+1,"total":count,"ms":samples.last().copied().flatten()}),
-        );
-        tokio::select! { _ = token.cancelled() => break, _ = tokio::time::sleep(Duration::from_millis(120)) => {} }
-    }
-    let mut result = metrics(&samples);
-    let received = result["Received"].as_u64().unwrap_or(0);
-    let loss = result["LossPct"].as_f64().unwrap_or(0.0);
-    let jitter = result["Jitter"].as_f64().unwrap_or(0.0);
-    let avg = result["Avg"].as_f64().unwrap_or(0.0);
-    let (verdict, advice): (String, String) = if token.is_cancelled() {
-        (
-            "ПРОВЕРКА ОТМЕНЕНА".into(),
-            "Показаны только завершённые попытки.".into(),
-        )
-    } else if icmp && probe_errors > 0 && probe_errors == samples.len() {
-        (
-            "НЕ УДАЛОСЬ ВЫПОЛНИТЬ ICMP-ПРОВЕРКУ".into(),
-            "Подробности системного инструмента указаны ниже.".into(),
-        )
-    } else if received == 0 {
-        ("ЦЕЛЬ НЕ ОТВЕТИЛА".into(), if icmp {"Нет ICMP-ответов от выбранной цели. ICMP может быть запрещён; это не доказывает отсутствие интернета."} else {"Проверки HTTPS выбранной цели не прошли. Проверь другой узел: ошибка может относиться к цели, сертификату или маршруту."}.into())
-    } else if loss > 0.0 {
-        (format!("ЕСТЬ СБОИ: {loss}% проверок"), "Это доля неудачных проверок выбранной цели, а не доказанная потеря транзитных пакетов или вина провайдера.".into())
-    } else if jitter > 50.0 || avg > 300.0 {
-        ("ОТКЛИК НЕРОВНЫЙ ИЛИ ВЫСОКИЙ".into(), "Сравни с другой целью и с обычным откликом этого соединения. Задержка HTTPS включает установление нового соединения.".into())
-    } else {
-        ("СТАБИЛЬНО В ЭТОЙ ПРОВЕРКЕ".into(), "Все завершённые попытки успешны. Короткий тест одной цели не гарантирует дальнейшую стабильность.".into())
-    };
-    result["Target"] = json!(name);
-    result["Method"] = json!(if icmp {
-        "ICMP, один разрешённый адрес"
-    } else {
-        "HTTPS напрямую: DNS + TCP + проверенный TLS + первый ответ"
-    });
-    result["Verdict"] = json!(verdict);
-    result["Advice"] = json!(advice);
-    result["Cancelled"] = json!(token.is_cancelled());
-    result["FailureReasons"] = json!(failures);
-    result["Details"] = json!(format!("Завершено {} из {} попыток. Предел 180 секунд. Пропуски сохранены на графике. P95 — ближайший верхний ранг; джиттер — средняя разница только соседних успешных попыток. {} {}", samples.len(), count,
-        if result["JitterKnown"].as_bool() == Some(true) {""} else {"Данных для джиттера недостаточно; числовой ноль не является измерением."},
-        if failures.is_empty(){String::new()}else{format!("Причины сбоев: {}",failures.join("; "))}));
-    Ok(result)
 }
 
 async fn speed(seconds: u64, token: &CancellationToken, id: &str) -> Result<Value, String> {
@@ -1160,24 +1045,6 @@ mod tests {
         assert!(jobs.pending_cancel.contains_key("fresh"));
     }
 
-    #[test]
-    fn preserves_failures_and_does_not_bridge_jitter_gaps() {
-        let value = metrics(&[Some(20.0), None, Some(40.0)]);
-        assert_eq!(value["Sent"], 3);
-        assert_eq!(value["Received"], 2);
-        assert_eq!(value["Samples"][1], Value::Null);
-        assert_eq!(value["JitterKnown"], false);
-        assert_eq!(value["P95"], 40.0);
-        assert_eq!(value["LossPct"], 33.33);
-    }
-    #[test]
-    fn nearest_rank_p95_and_adjacent_jitter() {
-        let samples: Vec<_> = (1..=20).map(|v| Some(v as f64)).collect();
-        let value = metrics(&samples);
-        assert_eq!(value["P95"], 19.0);
-        assert_eq!(value["Jitter"], 1.0);
-        assert_eq!(mean(&[]), None);
-    }
     #[test]
     fn url_secrets_and_unsafe_redirects_never_reach_results() {
         assert!(parse_url("https://alice:secret@example.com/").is_err());

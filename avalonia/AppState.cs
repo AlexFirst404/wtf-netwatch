@@ -20,6 +20,10 @@ namespace WtfNetWatch
     {
         public static readonly string Version = typeof(App).Assembly.GetName().Version.ToString(3);
         public const string DisplayName = "NetWatch";
+        const string GitHubOwner = "AlexFirst404";
+        public const string GitHubRepository = GitHubOwner + "/wtf-netwatch";
+        public const string GitHubProjectUrl = "https://github.com/" + GitHubRepository;
+        public const string GitHubAuthorUrl = "https://github.com/" + GitHubOwner;
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string RunName = "WTF NetWatch";
 

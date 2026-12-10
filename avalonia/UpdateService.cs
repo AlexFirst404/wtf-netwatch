@@ -22,9 +22,8 @@ namespace WtfNetWatch
 
     static class UpdateService
     {
-        const string Project = "AlexFirst404/wtf-netwatch";
-        const string Releases = "https://github.com/" + Project + "/releases";
-        const string Api = "https://api.github.com/repos/" + Project + "/releases/latest";
+        const string Releases = App.GitHubProjectUrl + "/releases";
+        const string Api = "https://api.github.com/repos/" + App.GitHubRepository + "/releases/latest";
         const string WindowsFile = "WTF-NetWatch.exe";
         const long MaximumAssetSize = 250 * 1024 * 1024;
         const int MaximumReleaseSize = 512 * 1024;

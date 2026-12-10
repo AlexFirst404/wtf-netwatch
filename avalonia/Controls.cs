@@ -69,6 +69,7 @@ namespace WtfNetWatch.Ui
         public List<string> Labels = new();
         public string Unit = "";
         public double? FixedMax;
+        public bool BinarySeries;
 
         int hover = -1;
         static readonly Typeface Face = new Typeface("Segoe UI");
@@ -116,11 +117,12 @@ namespace WtfNetWatch.Ui
             max = Nice(max);
 
             var gridPen = new Pen(Palette.B(Palette.Line), 1);
-            for (int i = 0; i <= 4; i++)
+            int gridIntervals = BinarySeries ? 1 : 4;
+            for (int i = 0; i <= gridIntervals; i++)
             {
-                double y = plot.Bottom - plot.Height * i / 4.0;
+                double y = plot.Bottom - plot.Height * i / gridIntervals;
                 g.DrawLine(gridPen, new Point(plot.X, y), new Point(plot.Right, y));
-                Txt(g, FmtY(max * i / 4.0), 2, y - 7, Palette.Faint, 10);
+                Txt(g, FmtY(max * i / gridIntervals), 2, y - 7, Palette.Faint, 10);
             }
 
             foreach (var s in Series)
@@ -138,6 +140,7 @@ namespace WtfNetWatch.Ui
                     }
                     double x = plot.X + plot.Width * i / (s.Values.Count - 1.0);
                     double y = plot.Bottom - plot.Height * Math.Min(s.Values[i].Value, max) / max;
+                    if (BinarySeries && pts.Count > 0) pts.Add(new Point(x, pts[^1].Y));
                     pts.Add(new Point(x, y));
                 }
                 if (pts.Count > 1) segs.Add(pts);

@@ -51,14 +51,22 @@ namespace WtfNetWatch
     // ── Результат теста стабильности
     class StabilityResult
     {
-        public int Sent, Received;
+        public long Sent, Received, ElapsedMs, SampleStart = 1;
         public double Min, Avg, Max, Jitter, P95;
         public double LossPct;
         public string Verdict = "", Details = ""; public bool Cancelled;
+        public bool JitterKnown;
         public string Advice = "";
         public List<double?> Samples = new List<double?>();
         public string Target = "";
         public string Method = "";
+    }
+
+    class StabilityProgress
+    {
+        public long Sent, Received, Total;
+        public double? Ms, Fraction;
+        [JsonPropertyName("elapsed_ms")] public long ElapsedMs;
     }
 
     // ── Результат замера скорости
@@ -108,8 +116,15 @@ namespace WtfNetWatch
                 if (data.TryGetProperty("sent", out var sent) && data.TryGetProperty("total", out var total))
                     progress?.Invoke(sent.GetInt32(), total.GetInt32());
             });
-        public static SpeedResult SpeedTest(int seconds, Action<SpeedProgress> progress)
-            => NativeBridge.Tool<SpeedResult>("speed", new { seconds, mode = "full" }, data =>
+        public static StabilityResult Stability(string target, int count, long? seconds, bool continuous, bool useIcmp,
+            Action<StabilityProgress> progress, Func<bool> cancellationRequested)
+            => NativeBridge.Tool<StabilityResult>("stability", new { target, count, seconds, continuous, icmp = useIcmp }, data =>
+            {
+                var update = data.Deserialize<StabilityProgress>(NativeBridge.Json);
+                if (update != null) progress?.Invoke(update);
+            }, cancellationRequested);
+        public static SpeedResult SpeedTest(bool extended, Action<SpeedProgress> progress)
+            => NativeBridge.Tool<SpeedResult>("speed", new { extended, mode = "full" }, data =>
             {
                 var update = data.Deserialize<SpeedProgress>(NativeBridge.Json);
                 if (update != null) progress?.Invoke(update);

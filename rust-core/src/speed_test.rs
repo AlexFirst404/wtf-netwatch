@@ -59,6 +59,17 @@ impl Options {
             max_chunk: MAX_CHUNK,
         }
     }
+
+    fn from_request(request: &Value) -> Self {
+        if request["extended"] == true {
+            return Self {
+                download_limit: 1536 * MIB,
+                upload_limit: 768 * MIB,
+                ..Self::public(45)
+            };
+        }
+        Self::public(super::number(request, "seconds", 12, 3, 20))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -564,12 +575,12 @@ fn latency_stats(samples: &[Option<f64>]) -> (Option<f64>, Option<f64>) {
 }
 
 pub(super) async fn full(
-    seconds: u64,
+    request: &Value,
     token: &CancellationToken,
     id: &str,
 ) -> Result<Value, String> {
     let _permit = speed_permit()?;
-    run(Options::public(seconds), token, id).await
+    run(Options::from_request(request), token, id).await
 }
 
 async fn run(options: Options, token: &CancellationToken, id: &str) -> Result<Value, String> {

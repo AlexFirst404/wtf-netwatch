@@ -47,7 +47,10 @@
                   VerticalAlignment="Center" Margin="0,0,8,0" Padding="0" Click="OnSidebarToggle"/>
         </Grid>
 
-        <StackPanel x:Name="NavList" Grid.Row="1" Margin="0,4,0,0"/>
+        <ScrollViewer Grid.Row="1" Margin="0,4,0,0" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="NavList"/>
+        </ScrollViewer>
 
         <StackPanel Grid.Row="2" Margin="0,0,0,12">
           <Button x:Name="NavUpdate" Classes="nav" IsVisible="False" Click="OnOpenUpdates"/>
@@ -57,15 +60,34 @@
     </Border>
 
     <!-- ══════════ Содержимое ══════════ -->
-    <Grid Grid.Column="1">
+    <Grid Grid.Column="1" RowDefinitions="Auto,*">
+      <Grid x:Name="AdapterToolbar" ColumnDefinitions="Auto,*" Margin="22,16,22,0">
+        <TextBlock Text="Адаптер" Classes="muted" VerticalAlignment="Center" Margin="0,0,9,0"/>
+        <ComboBox Grid.Column="1" x:Name="AdapterBox" MinWidth="205" MaxWidth="440" HorizontalAlignment="Left"
+                  AutomationProperties.Name="Сетевой адаптер" SelectionChanged="OnAdapterSelectionChanged"/>
+      </Grid>
 
       <!-- ─────── Обзор ─────── -->
-      <ScrollViewer x:Name="PageOverview" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="OverviewStack" Spacing="13" Margin="22,18,22,60"/>
+      <ScrollViewer Grid.Row="1" x:Name="PageOverview" HorizontalScrollBarVisibility="Disabled">
+        <Grid>
+          <StackPanel x:Name="OverviewStack" Spacing="13" Margin="22,18,22,60"/>
+          <StackPanel x:Name="AdapterOverview" IsVisible="False" Spacing="12" Margin="22,18,22,24">
+            <TextBlock x:Name="AdapterHeading" Classes="h1"/>
+            <Border Classes="card">
+              <StackPanel Spacing="8">
+                <TextBlock x:Name="AdapterStatus" Classes="value" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="AdapterDetails" Classes="muted" IsVisible="False"/>
+                <SelectableTextBlock x:Name="AdapterAddresses" TextWrapping="Wrap" IsVisible="False"/>
+                <SelectableTextBlock x:Name="AdapterGateways" TextWrapping="Wrap" IsVisible="False"/>
+                <TextBlock x:Name="AdapterTraffic" Classes="muted" IsVisible="False"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
       </ScrollViewer>
 
       <!-- ─────── Графики ─────── -->
-      <Grid x:Name="PageCharts" IsVisible="False" Margin="22,18,22,18" RowDefinitions="Auto,*">
+      <Grid Grid.Row="1" x:Name="PageCharts" IsVisible="False" Margin="22,18,22,18" RowDefinitions="Auto,*">
         <WrapPanel Grid.Row="0" Margin="0,0,0,13">
           <TextBlock Text="Период" Classes="muted" VerticalAlignment="Center" Margin="0,0,10,8"/>
           <ComboBox x:Name="RangeBox" Width="190" SelectedIndex="1" SelectionChanged="OnRange" Margin="0,0,8,8">
@@ -102,10 +124,29 @@
             </UniformGrid>
           </Grid>
         </ScrollViewer>
+        <ScrollViewer Grid.Row="1" x:Name="AdapterChartScroll" IsVisible="False"
+                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="10" Margin="0,0,0,8">
+            <TextBlock Classes="muted" Text="История текущего запуска за последние два часа."/>
+            <Border Classes="card">
+              <StackPanel Spacing="7">
+                <TextBlock Classes="h2" Text="Трафик адаптера, Мбит/с"/>
+                <ui:Chart x:Name="AdapterTrafficChart" Height="155"/>
+              </StackPanel>
+            </Border>
+            <Border Classes="card">
+              <StackPanel Spacing="7">
+                <TextBlock Classes="h2" Text="Состояние линка"/>
+                <TextBlock Classes="muted" Text="1 — линк поднят, 0 — линк неактивен. Пропуски — состояние неизвестно."/>
+                <ui:Chart x:Name="AdapterLinkChart" Height="135"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
       </Grid>
 
       <!-- ─────── Инциденты ─────── -->
-      <Grid x:Name="PageIncidents" IsVisible="False" Margin="22,18,22,18" RowDefinitions="Auto,*">
+      <Grid Grid.Row="1" x:Name="PageIncidents" IsVisible="False" Margin="22,18,22,18" RowDefinitions="Auto,*">
         <WrapPanel Grid.Row="0" Margin="0,0,0,12">
           <TextBlock x:Name="IncSummary" Classes="muted" VerticalAlignment="Center" Margin="0,0,14,8"/>
           <Button Content="Сохранённые подробности" Click="OnOpenIncidentArchive" Margin="0,0,8,8"/>
@@ -119,7 +160,7 @@
       </Grid>
 
       <!-- ─────── Проверки ─────── -->
-      <ScrollViewer x:Name="PageChecks" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer Grid.Row="1" x:Name="PageChecks" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="13" Margin="22,18,22,60">
 
           <!-- проверка по адресу -->
@@ -171,8 +212,15 @@
                 <ContentControl Grid.Column="0" x:Name="SpeedIcon" Margin="0,0,9,0"/>
                 <TextBlock Grid.Column="1" Classes="h2" Text="Скорость интернета" TextWrapping="Wrap" VerticalAlignment="Center"/>
               </Grid>
-              <TextBlock Classes="muted" Text="Замер скачивания, отдачи и задержки до Cloudflare. До 384 МиБ полезных данных плюс служебный трафик."/>
-              <Button x:Name="BtnSpeed" Content="Измерить скорость" Classes="primary" Click="OnSpeed" HorizontalAlignment="Left"/>
+              <TextBlock x:Name="SpeedProfileHint" Classes="muted"/>
+              <WrapPanel>
+                <ComboBox x:Name="SpeedProfileBox" AutomationProperties.Name="Длительность замера скорости"
+                          SelectionChanged="OnSpeedProfileChanged" Margin="0,0,8,6">
+                  <ComboBoxItem>Стандартный</ComboBoxItem>
+                  <ComboBoxItem>Длительный</ComboBoxItem>
+                </ComboBox>
+                <Button x:Name="BtnSpeed" Content="Измерить скорость" Classes="primary" Click="OnSpeed" Margin="0,0,0,6"/>
+              </WrapPanel>
               <StackPanel x:Name="SpeedActivity" IsVisible="False" Spacing="6">
                 <TextBlock x:Name="SpeedPhase" Classes="muted" AutomationProperties.LiveSetting="Polite"/>
                 <ProgressBar x:Name="SpeedProgress" Minimum="0" Maximum="1" Value="0" AutomationProperties.Name="Ход этапа замера скорости"/>
@@ -234,12 +282,20 @@
                   </ComboBox>
                 </StackPanel>
                 <StackPanel Margin="0,0,8,7" Spacing="5">
-                  <TextBlock Classes="label" Text="ПРОБЫ"/>
-                  <ComboBox x:Name="StabCount" Width="120" SelectedIndex="0" AutomationProperties.Name="Число проб">
+                  <TextBlock Classes="label" Text="ДЛИТЕЛЬНОСТЬ"/>
+                  <ComboBox x:Name="StabCount" Width="174" SelectedIndex="0" SelectionChanged="OnStabilityLengthChanged"
+                            AutomationProperties.Name="Длительность теста стабильности">
                     <ComboBoxItem>30 проб</ComboBoxItem>
                     <ComboBoxItem>60 проб</ComboBoxItem>
                     <ComboBoxItem>150 проб</ComboBoxItem>
+                    <ComboBoxItem>Своя длительность</ComboBoxItem>
+                    <ComboBoxItem>До остановки</ComboBoxItem>
                   </ComboBox>
+                </StackPanel>
+                <StackPanel x:Name="StabCustomLength" IsVisible="False" Margin="0,0,8,7" Spacing="5">
+                  <TextBlock Classes="label" Text="МИНУТЫ"/>
+                  <NumericUpDown x:Name="StabMinutes" Value="5" Minimum="0.02" Maximum="525600" Increment="1"
+                                 FormatString="0.##" Width="128" AutomationProperties.Name="Длительность в минутах"/>
                 </StackPanel>
               </WrapPanel>
               <Button x:Name="BtnStab" Content="Проверить стабильность" Click="OnStability" HorizontalAlignment="Left"/>
@@ -283,7 +339,7 @@
       </ScrollViewer>
 
       <!-- ─────── Настройки ─────── -->
-      <Grid x:Name="PageSettings" IsVisible="False" Margin="22,18,22,18"
+      <Grid Grid.Row="1" x:Name="PageSettings" IsVisible="False" Margin="22,18,22,18"
             RowDefinitions="Auto,*,Auto" MaxWidth="760" HorizontalAlignment="Stretch">
         <StackPanel Spacing="11" Margin="0,0,0,12">
           <TextBlock Classes="h1" Text="Настройки"/>
@@ -496,6 +552,27 @@
           </WrapPanel>
         </Border>
       </Grid>
+
+      <!-- ─────── О приложении ─────── -->
+      <ScrollViewer Grid.Row="1" x:Name="PageAbout" IsVisible="False" Margin="22,18,22,18"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="600" HorizontalAlignment="Left" Spacing="12">
+          <TextBlock Classes="h1" Text="О приложении"/>
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="h2" FontSize="20" Text="NetWatch"/>
+                <TextBlock x:Name="AboutVersion" Classes="muted"/>
+              </StackPanel>
+              <TextBlock Classes="muted" Text="Мониторинг подключения и диагностика сети для Windows и Linux."/>
+              <WrapPanel>
+                <Button x:Name="BtnProjectGitHub" Content="Репозиторий на GitHub" Click="OnOpenProject" Margin="0,0,8,6"/>
+                <Button x:Name="BtnAuthorGitHub" Content="AlexFirst на GitHub" Click="OnOpenAuthor" Margin="0,0,0,6"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
 
     </Grid>
   </Grid>

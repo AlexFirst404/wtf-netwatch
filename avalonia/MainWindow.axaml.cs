@@ -43,10 +43,13 @@ namespace WtfNetWatch.Ui
             InitializeComponent();
             Icon = App.Icon(0);
             VersionText.Text = "v" + App.Version;
+            AboutVersion.Text = "Версия " + App.Version;
 
             BuildNav();
             BuildOverview();
             BuildStaticIcons();
+            InitializeAdapters();
+            SpeedProfileBox.SelectedIndex = 0;
             LoadSettingsIntoUi();
             SetSettingsSection(0);
             InitializeUpdates();
@@ -54,11 +57,11 @@ namespace WtfNetWatch.Ui
             HideWatermarkOnFocus(SitesBox);
 
             timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            timer.Tick += (_, __) => { Refresh(); DrainAlerts(); };
+            timer.Tick += (_, __) => { PollAdapters(); Refresh(); DrainAlerts(); };
             timer.Start();
 
             SizeChanged += (_, __) => QueueAdapt();
-            Opened += (_, __) => { Adapt(); Refresh(); Go(0); };
+            Opened += (_, __) => { Adapt(); Refresh(); Go(0); PollAdapters(); };
             ActualThemeVariantChanged += (_, __) => Dispatcher.UIThread.Post(RefreshTheme);
             Closing += OnClosing;
         }
@@ -86,6 +89,7 @@ namespace WtfNetWatch.Ui
             ("2", "alert",   "Инциденты"),
             ("3", "checks",  "Проверки"),
             ("4", "sliders", "Настройки"),
+            ("5", "info",    "О приложении"),
         };
 
         void BuildNav()
@@ -141,6 +145,8 @@ namespace WtfNetWatch.Ui
             AddToolIcon(BtnDiag, "report");
             AddToolIcon(BtnCancelCheck, "cross");
             AddToolIcon(BtnCopyCheck, "report");
+            AddToolIcon(BtnProjectGitHub, "external");
+            AddToolIcon(BtnAuthorGitHub, "external");
         }
 
         static void AddToolIcon(Button button, string icon)
@@ -165,7 +171,7 @@ namespace WtfNetWatch.Ui
         {
             bool fade = animate && page != index;
             page = index;
-            var pages = new Control[] { PageOverview, PageCharts, PageIncidents, PageChecks, PageSettings };
+            var pages = new Control[] { PageOverview, PageCharts, PageIncidents, PageChecks, PageSettings, PageAbout };
             for (int i = 0; i < pages.Length; i++)
             {
                 var pane = pages[i];
@@ -187,6 +193,7 @@ namespace WtfNetWatch.Ui
                 };
                 pages[index].Opacity = 1;
             }
+            UpdateAdapterPages();
             if (index == 0) Refresh();
             if (index == 1) RefreshCharts();
             if (index == 2) RefreshIncidents();
@@ -380,6 +387,11 @@ namespace WtfNetWatch.Ui
 
         void Refresh()
         {
+            if (page == 0 && selectedAdapter.Length > 0)
+            {
+                RefreshAdapterOverview();
+                return;
+            }
             Sample last = null;
             int total, okN = 0, measuredN = 0, badSec = 0, incCount, downFor = 0, stripSeconds = 0;
             bool up = true; double? pulseMs = null, jitter; string at = "", mtbf, pulseMethod = "связь";
@@ -552,6 +564,11 @@ namespace WtfNetWatch.Ui
 
         void RefreshCharts()
         {
+            if (selectedAdapter.Length > 0)
+            {
+                RefreshAdapterCharts();
+                return;
+            }
             int mins = RangeMinutes();
             List<Sample> rows; List<PulseTick> pulse; List<KeyValuePair<DateTime, double>> speed;
             lock (Store.Lock)
@@ -759,7 +776,7 @@ namespace WtfNetWatch.Ui
             bool localCancel = owner == BtnSpeed || owner == BtnStab || owner == BtnCheckAll;
             foreach (var button in ToolButtons()) button.IsEnabled = button == owner && localCancel;
             if (localCancel) SetToolCaption(owner, "cross", "Отменить");
-            UrlBox.IsEnabled = StabCount.IsEnabled = StabMode.IsEnabled = false;
+            UrlBox.IsEnabled = StabCount.IsEnabled = StabMode.IsEnabled = StabMinutes.IsEnabled = false;
             foreach (var control in SiteList.Children)
                 if (control is Button button) button.IsEnabled = false;
             CheckAddressError.IsVisible = false;
@@ -805,17 +822,19 @@ namespace WtfNetWatch.Ui
                             try
                             {
                                 finished?.Invoke(error);
-                                if (toolCancelRequested) SetToolResult(null);
+                                if (toolCancelRequested && (activeToolButton != BtnStab || checkedStability == null))
+                                    SetToolResult(null);
                                 else if (error != null && activeToolButton != BtnSpeed) SetToolResult(error);
                             }
                             finally
                             {
                                 SetToolStatus(activeToolButton == BtnSpeed && checkedSpeed != null ? SpeedOutcome(checkedSpeed) :
+                                    activeToolButton == BtnStab && toolCancelRequested ? "Проверка остановлена." :
                                     toolCancelRequested ? "Проверка отменена." : error == null ? "Проверка завершена." : "Проверка не завершена.");
                                 activeToolButton.Content = activeToolCaption;
                                 AutomationProperties.SetName(activeToolButton, activeToolName);
                                 foreach (var button in ToolButtons()) button.IsEnabled = true;
-                                UrlBox.IsEnabled = StabCount.IsEnabled = StabMode.IsEnabled = true;
+                                UrlBox.IsEnabled = StabCount.IsEnabled = StabMode.IsEnabled = StabMinutes.IsEnabled = true;
                                 ToolProgress.IsVisible = BtnCancelCheck.IsVisible = false;
                                 activeToolButton = null;
                                 toolRunning = false;
@@ -1180,8 +1199,6 @@ namespace WtfNetWatch.Ui
 
         // ── скорость ─────────────────────────────────────────────────────────
         SpeedResult checkedSpeed;
-        StabilityResult checkedStability;
-        bool stabilityIcmp;
 
         void RefreshChecksTheme()
         {
@@ -1216,6 +1233,15 @@ namespace WtfNetWatch.Ui
             _ => "Замер не завершён."
         };
 
+        void OnSpeedProfileChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SpeedProfileHint == null || SpeedProfileBox == null) return;
+            bool extended = SpeedProfileBox.SelectedIndex == 1;
+            SpeedProfileHint.Text = extended
+                ? "До 45 с на этап. До 1536 МиБ на скачивание и 768 МиБ на отдачу плюс служебный трафик."
+                : "До 12 с на этап. До 256 МиБ на скачивание и 128 МиБ на отдачу плюс служебный трафик.";
+        }
+
         static string SpeedDirectionStatus(string status) => status switch
         {
             "traffic_limit" => "Достигнут лимит трафика",
@@ -1229,6 +1255,14 @@ namespace WtfNetWatch.Ui
             "authorization_required" => "Сервис требует авторизацию",
             _ => ""
         };
+
+        static string SpeedDirectionSummary(string status, double seconds)
+        {
+            string label = SpeedDirectionStatus(status);
+            if (SpeedNumber(seconds) is not double duration || duration == 0) return label;
+            string window = "Измерено за " + duration.ToString("0.##", Inv) + " с";
+            return label.Length == 0 ? window : window + " · " + label;
+        }
 
         void DrawSpeedChart(IReadOnlyCollection<double> download, IReadOnlyCollection<double> upload)
         {
@@ -1270,8 +1304,8 @@ namespace WtfNetWatch.Ui
             SpeedUpLatency.Text = SpeedLatency("Под нагрузкой", result.UploadLatency, result.UploadJitter);
             ToolTip.SetTip(SpeedDownLatency, SpeedLatencyDelta(result.IdleLatency, result.DownloadLatency));
             ToolTip.SetTip(SpeedUpLatency, SpeedLatencyDelta(result.IdleLatency, result.UploadLatency));
-            SpeedDownStatus.Text = SpeedDirectionStatus(result.DownloadStatus);
-            SpeedUpStatus.Text = SpeedDirectionStatus(result.UploadStatus);
+            SpeedDownStatus.Text = SpeedDirectionSummary(result.DownloadStatus, result.DownloadSeconds);
+            SpeedUpStatus.Text = SpeedDirectionSummary(result.UploadStatus, result.UploadSeconds);
             SpeedDownStatus.IsVisible = !string.IsNullOrWhiteSpace(SpeedDownStatus.Text);
             SpeedUpStatus.IsVisible = !string.IsNullOrWhiteSpace(SpeedUpStatus.Text);
             ToolTip.SetTip(SpeedDownStatus, string.IsNullOrWhiteSpace(result.DownloadError) ? null : result.DownloadError);
@@ -1323,6 +1357,8 @@ namespace WtfNetWatch.Ui
         void OnSpeed(object s, RoutedEventArgs e)
         {
             if (!TryBeginTool(BtnSpeed, "Подготовка замера скорости…")) return;
+            bool extended = SpeedProfileBox.SelectedIndex == 1;
+            SpeedProfileBox.IsEnabled = false;
             checkedSpeed = null;
             SpeedResult.IsVisible = SpeedActivity.IsVisible = true;
             SpeedProgress.IsIndeterminate = true;
@@ -1343,9 +1379,10 @@ namespace WtfNetWatch.Ui
             var download = new List<double>();
             var upload = new List<double>();
             SpeedResult result = null;
-            RunTool(() => result = Tools2.SpeedTest(12, update => PostTool(() => UpdateSpeedProgress(update, download, upload))),
+            RunTool(() => result = Tools2.SpeedTest(extended, update => PostTool(() => UpdateSpeedProgress(update, download, upload))),
                 error =>
                 {
+                    SpeedProfileBox.IsEnabled = true;
                     SpeedActivity.IsVisible = false;
                     if (result == null)
                     {
@@ -1388,89 +1425,6 @@ namespace WtfNetWatch.Ui
             if (checkedSpeed == result) SpeedCopyNotice.Text = notice;
         }
 
-        // ── стабильность ─────────────────────────────────────────────────────
-        void OnStability(object s, RoutedEventArgs e)
-        {
-            if (toolRunning) { TryBeginTool(BtnStab, ""); return; }
-            string target = ToolTarget();
-            if (target == null || !TryBeginTool(BtnStab, "Проверка стабильности: " + target)) return;
-            checkedStability = null;
-            StabProgress.IsVisible = StabProgress.IsIndeterminate = true;
-            StabProgress.Value = 0;
-            StabVerdict.IsVisible = true;
-            StabVerdict.Text = "Проверка: " + target;
-            StabVerdict.ClearValue(TextBlock.ForegroundProperty);
-            StabAdvice.IsVisible = false;
-            StabStats.Children.Clear();
-            StabChart.IsVisible = false;
-            int count = StabCount.SelectedIndex switch { 0 => 30, 1 => 60, _ => 150 };
-            bool autoIcmp;
-            lock (Store.Lock) autoIcmp = Store.Rows.Count > 0 && Store.Rows[^1].IcmpTrusted;
-            bool icmp = StabMode.SelectedIndex switch { 1 => false, 2 => true, _ => autoIcmp };
-            string method = icmp ? "ICMP" : "HTTPS";
-            SetToolStatus("Стабильность · " + target + " · " + method + " · " + count + " проб");
-
-            RunTool(() =>
-            {
-                var res = Tools2.Stability(target, count, icmp,
-                    (done, all) => PostTool(() =>
-                    {
-                        SetProbeProgress(done, all, "Стабильность · " + target + " · " + method);
-                        StabProgress.IsIndeterminate = false;
-                        StabProgress.Value = ToolProgress.Value;
-                        StabVerdict.Text = method + " · " + done + "/" + all;
-                    }));
-                if (res.Cancelled) { toolCancelRequested = true; return; }
-                PostTool(() =>
-                {
-                    checkedStability = res;
-                    stabilityIcmp = icmp;
-                    StabVerdict.Text = res.Verdict;
-                    StabAdvice.Text = target + " · " + res.Method + " · " + res.Received + "/" + res.Sent + " успешных проб. " + res.Advice +
-                        (string.IsNullOrWhiteSpace(res.Details) ? "" : " " + res.Details);
-                    StabAdvice.IsVisible = true;
-                    DrawStabilityDetails(res, icmp);
-                    SetToolResult(res.Verdict + "\n" + StabAdvice.Text + "\n\n"
-                        + "Без ответа · " + res.LossPct.ToString("0.#", Inv) + "%\n"
-                        + "Минимум / среднее / 95% / максимум · " +
-                        (res.Received > 0 ? Ms(res.Min) + " / " + Ms(res.Avg) + " / " + Ms(res.P95) + " / " + Ms(res.Max) : "не измерено"));
-                });
-            }, error =>
-            {
-                StabProgress.IsVisible = false;
-                if (toolCancelRequested || error != null)
-                {
-                    StabVerdict.Text = toolCancelRequested ? "Проверка отменена" : "Проверка не завершена";
-                    checkedStability = null;
-                    StabChart.IsVisible = false;
-                    StabStats.Children.Clear();
-                    StabVerdict.ClearValue(TextBlock.ForegroundProperty);
-                    StabAdvice.Text = toolCancelRequested ? "Неполный тест не даёт итоговой оценки стабильности." : error;
-                    StabAdvice.IsVisible = true;
-                }
-            });
-        }
-
-        void DrawStabilityDetails(StabilityResult res, bool icmp)
-        {
-            StabVerdict.Foreground = new SolidColorBrush(res.Verdict.StartsWith("СТАБИЛЬНО") ? Palette.Ok :
-                res.Verdict.StartsWith("ПРИЕМЛЕМО") ? Palette.Warn : Palette.Bad);
-            var series = new Ser("отклик, мс", Palette.Accent, true);
-            series.Values.AddRange(res.Samples);
-            StabChart.Update(new List<Ser> { series }, null);
-            StabChart.IsVisible = series.Values.Count > 0;
-            StabStats.Children.Clear();
-            foreach (var stat in new[]
-            {
-                MiniStat("минимум", res.Received > 0 ? Ms(res.Min) : "—", Palette.Ok),
-                MiniStat("среднее", res.Received > 0 ? Ms(res.Avg) : "—", Palette.Text),
-                MiniStat("95-й перцентиль", res.Received > 0 ? Ms(res.P95) : "—", Palette.Warn),
-                MiniStat("максимум", res.Received > 0 ? Ms(res.Max) : "—", Palette.Part),
-                MiniStat(icmp ? "без ответа ICMP" : "неуспешные пробы", res.LossPct.ToString("0.#", Inv) + "%",
-                    res.LossPct > 0 ? Palette.Bad : Palette.Ok),
-            }) StabStats.Children.Add(stat);
-        }
-
         static Control MiniStat(string k, string v, Color c)
         {
             return new StackPanel
@@ -1502,6 +1456,8 @@ namespace WtfNetWatch.Ui
         // ── прочее ───────────────────────────────────────────────────────────
         void OnOpenLogs(object s, RoutedEventArgs e) => App.OpenFolder(Cfg.LogDir);
         void OnOpenDiag(object s, RoutedEventArgs e) => App.OpenFolder(System.IO.Path.Combine(Cfg.LogDir, "diag"));
+        void OnOpenProject(object s, RoutedEventArgs e) => App.OpenUrl(App.GitHubProjectUrl);
+        void OnOpenAuthor(object s, RoutedEventArgs e) => App.OpenUrl(App.GitHubAuthorUrl);
 
         public void ShowFromTray()
         {
@@ -1537,8 +1493,8 @@ namespace WtfNetWatch.Ui
             try
             {
                 System.IO.Directory.CreateDirectory(dir);
-                string[] names = { "1-overview", "2-charts", "3-incidents", "4-checks", "5-settings" };
-                var scrollers = new ScrollViewer[] { PageOverview, null, null, PageChecks, SettingsScroll };
+                string[] names = { "1-overview", "2-charts", "3-incidents", "4-checks", "5-settings", "6-about" };
+                var scrollers = new ScrollViewer[] { PageOverview, null, null, PageChecks, SettingsScroll, null };
                 for (int i = 0; i < names.Length; i++)
                 {
                     Go(i);
@@ -1557,6 +1513,7 @@ namespace WtfNetWatch.Ui
                         scrollers[i].Offset = new Vector(0, 0);
                     }
                 }
+                Go(4);
                 string[] sectionNames = { "appearance", "monitoring", "notifications", "files", "updates" };
                 for (int i = 1; i < sectionNames.Length; i++)
                 {

@@ -4,6 +4,24 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+#[test]
+fn extended_request_has_larger_bounded_windows_and_budgets() {
+    let standard = Options::from_request(&json!({"mode":"full"}));
+    assert_eq!(standard.duration, Duration::from_secs(12));
+    assert_eq!(standard.download_limit, 256 * MIB);
+    assert_eq!(standard.upload_limit, 128 * MIB);
+    assert_eq!(
+        Options::from_request(&json!({"mode":"full","seconds":999})).duration,
+        Duration::from_secs(20)
+    );
+
+    let extended = Options::from_request(&json!({"mode":"full","extended":true,"seconds":999}));
+    assert_eq!(extended.duration, Duration::from_secs(45));
+    assert_eq!(extended.download_limit, 1536 * MIB);
+    assert_eq!(extended.upload_limit, 768 * MIB);
+    assert_eq!(extended.max_chunk, standard.max_chunk);
+}
+
 #[derive(Clone, Copy)]
 struct Behavior {
     chunk_bytes: usize,

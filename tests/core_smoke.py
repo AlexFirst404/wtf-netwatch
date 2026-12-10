@@ -220,6 +220,36 @@ class AbiTests(unittest.TestCase):
             self.assertTrue(result["Cancelled"], result)
             self.assertLess(result["Sent"], 150, result)
 
+    def test_14_timed_loopback_stability_completes(self):
+        result = call("stability", target="127.0.0.1", icmp=True, seconds=2, id="timed-loopback")
+        self.assertFalse(result["Cancelled"], result)
+        self.assertGreaterEqual(result["ElapsedMs"], 1900, result)
+        self.assertGreaterEqual(result["Received"], 1, result)
+        self.assertEqual(result["Received"], result["Sent"], result)
+
+    def test_15_stopping_continuous_stability_preserves_measurements(self):
+        test_id = "continuous-loopback"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(call, "stability", target="127.0.0.1",
+                                  icmp=True, continuous=True, id=test_id)
+            try:
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    updates = [event["data"] for event in call("poll") if event["id"] == test_id]
+                    if any(update["received"] > 0 for update in updates):
+                        self.assertTrue(all(update["fraction"] is None for update in updates), updates)
+                        break
+                    time.sleep(0.02)
+                else:
+                    self.fail("Continuous test did not report a loopback response")
+            finally:
+                self.assertTrue(call("cancel", id=test_id)["Cancelled"])
+            result = pending.result(timeout=2)
+            self.assertTrue(result["Cancelled"], result)
+            self.assertGreaterEqual(result["Received"], 1, result)
+            self.assertEqual(result["Received"], result["Sent"], result)
+            self.assertTrue(any(sample is not None for sample in result["Samples"]), result)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
