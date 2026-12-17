@@ -289,6 +289,8 @@ namespace WtfNetWatch
 
         // Результаты проверки сайтов: по одному последнему на каждый адрес.
         public static readonly Dictionary<string, SiteResult> Sites = new Dictionary<string, SiteResult>(StringComparer.OrdinalIgnoreCase);
+        public static string LastManualIpv6 { get; set; }
+        public static string LastScheduledIpv6 { get; set; }
         // История замеров скорости (время + Мбит/с).
         public static readonly List<KeyValuePair<DateTime, double>> Speed = new List<KeyValuePair<DateTime, double>>();
         public static double? LastSpeed;

@@ -143,6 +143,7 @@ namespace WtfNetWatch.Ui
             Cfg.LogDir = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputPath), "self-check-logs");
             App.Cfg2.SiteCheckEnabled = false;
             App.Cfg2.SpeedTestEnabled = false;
+            App.Cfg2.Ipv6Enabled = false;
             var worker = new Thread(Collector.Run) { IsBackground = true };
             worker.Start();
             try

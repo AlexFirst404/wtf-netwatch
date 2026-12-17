@@ -72,6 +72,10 @@ namespace WtfNetWatch.Ui
             SwNotifySite.IsChecked = s.NotifyOnSite;
             SwSound.IsChecked = s.SoundOnOutage;
             SwSites.IsChecked = s.SiteCheckEnabled;
+            SwIpv6.IsChecked = s.Ipv6Enabled;
+            NumIpv6.Value = s.Ipv6Minutes;
+            Ipv6TargetBox.Text = s.Ipv6Target;
+            RefreshIpv6Sources();
             SwSpeed.IsChecked = s.SpeedTestEnabled;
             NumPulse.Value = s.PulseSeconds;
             NumFull.Value = s.FullSeconds;
@@ -98,7 +102,18 @@ namespace WtfNetWatch.Ui
                 Flash("Укажите до 64 HTTP(S)-адресов без логина и пароля.");
                 return;
             }
+            if (!TryIpv6Target(Ipv6TargetBox.Text, out var ipv6Target) || ipv6Target.Length > 2048)
+            {
+                SetSettingsSection(1);
+                Ipv6TargetBox.Focus();
+                Flash("Укажите домен, IPv6-адрес или HTTP(S)-ссылку без логина и пароля.");
+                return;
+            }
             var s = App.Cfg2.Copy();
+            s.Ipv6Enabled = SwIpv6.IsChecked == true;
+            s.Ipv6Minutes = (int)(NumIpv6.Value ?? 5);
+            s.Ipv6Source = (ScheduledIpv6Source.SelectedItem as Ipv6Choice)?.Address ?? s.Ipv6Source;
+            s.Ipv6Target = ipv6Target;
             s.Theme = SelectedTheme();
             s.MotionEnabled = SwMotion.IsChecked == true;
             s.AutoCheckUpdates = SwUpdates.IsChecked == true;
@@ -130,7 +145,9 @@ namespace WtfNetWatch.Ui
                 return;
             }
             bool autoCheckChanged = App.Cfg2.AutoCheckUpdates != s.AutoCheckUpdates;
+            bool sourceChanged = App.Cfg2.Ipv6Source != s.Ipv6Source;
             App.Cfg2 = s;
+            if (sourceChanged) RefreshIpv6Sources(resetManual: true);
             s.ApplyToCfg();
             if (autoCheckChanged) ConfigureUpdateTimer();
 

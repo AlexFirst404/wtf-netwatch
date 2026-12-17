@@ -67,6 +67,7 @@ namespace WtfNetWatch.Ui
                         adapterHistories.Remove(pair.Key);
                 }
                 UpdateAdapterChoices();
+                RefreshIpv6Sources();
                 if (selectedAdapter.Length == 0) return;
                 if (page == 0) RefreshAdapterOverview();
                 if (page == 1) RefreshAdapterCharts();

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     future::Future,
-    net::{IpAddr, SocketAddr, ToSocketAddrs},
+    net::{IpAddr, SocketAddr, SocketAddrV6, ToSocketAddrs},
     pin::Pin,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -26,6 +26,10 @@ const CANCELLED: &str = "Проверка отменена";
 const TIMEOUT: &str = "Истекло общее время ожидания";
 const HEADER_LIMIT: usize = 64 * 1024;
 const SPEED_CAP: u64 = 25 * 1024 * 1024;
+#[path = "ipv6_diagnostics.rs"]
+pub(crate) mod ipv6_diagnostics;
+#[path = "ipv6_ping.rs"]
+mod ipv6_ping;
 #[path = "speed_test.rs"]
 mod speed_test;
 #[path = "stability_test.rs"]
@@ -134,14 +138,18 @@ pub async fn execute(request: &Value) -> Result<Value, String> {
 
 fn request_summary(request: &Value) -> Value {
     let mut safe = json!({"Action":match request["action"].as_str().unwrap_or("") {
-        "site"=>"site","trace"=>"trace","stability"=>"stability","ping"=>"ping","speed"=>"speed","cancel"=>"cancel",_=>"unknown"
+        "site"=>"site","trace"=>"trace","stability"=>"stability","ping"=>"ping","speed"=>"speed","cancel"=>"cancel","ipv6"=>"ipv6",_=>"unknown"
     },"Id":request["id"].as_str().filter(|s|s.len()<=96 && s.chars().all(|c|c.is_ascii_alphanumeric()||"_-".contains(c)))});
     if let Some(raw) = request["url"].as_str() {
         safe["Url"] = json!(parse_url(raw)
             .map(|u| public_url(&u))
             .unwrap_or_else(|_| "[невалидный или скрытый адрес]".into()));
     }
-    if let Some(raw) = request["target"].as_str() {
+    // The IPv6 report carries the endpoint. Its input may include a private URL.
+    if let Some(raw) = request["target"]
+        .as_str()
+        .filter(|_| request["action"] != "ipv6")
+    {
         safe["Target"] = json!(host(raw).unwrap_or_else(|_| "[невалидный узел]".into()));
     }
     for key in ["timeout_ms", "max_hops", "count", "seconds"] {
@@ -195,6 +203,7 @@ async fn execute_inner(request: &Value) -> Result<Value, String> {
         token: token.clone(),
     };
     match action {
+        "ipv6" => ipv6_diagnostics::run(request, &token).await,
         "site" => {
             site(
                 request["url"].as_str().unwrap_or(""),
@@ -370,12 +379,20 @@ async fn resolve(
 
 async fn connect(
     addresses: &[SocketAddr],
+    source: Option<SocketAddrV6>,
     token: &CancellationToken,
     deadline: Instant,
 ) -> Result<TcpStream, String> {
     let mut attempts = tokio::task::JoinSet::new();
     for address in addresses.iter().copied().take(16) {
-        attempts.spawn(async move { (address, TcpStream::connect(address).await) });
+        attempts.spawn(async move {
+            let result = if let Some(source) = source {
+                ipv6_diagnostics::connect_from(source, address).await
+            } else {
+                TcpStream::connect(address).await
+            };
+            (address, result)
+        });
     }
     bounded(token, deadline, async {
         let mut errors = Vec::new();
@@ -436,12 +453,27 @@ async fn fetch_hop(
     output.ips = addresses.iter().map(|a| a.ip().to_string()).collect();
     *stage = "TCP".into();
     let start = Instant::now();
-    let tcp = connect(&addresses, token, deadline).await?;
+    let tcp = connect(&addresses, None, token, deadline).await?;
     output.connect_ms = Some(ms(start));
     output.ip = tcp
         .peer_addr()
         .map(|a| a.ip().to_string())
         .unwrap_or_default();
+    request_over_tcp(url, tcp, token, deadline, output, stage).await
+}
+
+async fn request_over_tcp(
+    url: &Url,
+    tcp: TcpStream,
+    token: &CancellationToken,
+    deadline: Instant,
+    output: &mut HopResult,
+    stage: &mut String,
+) -> Result<(), String> {
+    let hostname = url
+        .host_str()
+        .ok_or("В адресе нет имени узла")?
+        .trim_matches(['[', ']']);
     let _ = tcp.set_nodelay(true);
     let mut io: Transport = if url.scheme() == "https" {
         *stage = "TLS".into();

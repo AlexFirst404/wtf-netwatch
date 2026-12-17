@@ -182,6 +182,21 @@
                         ToolTip.Tip="Показать отвечающие узлы по пути к цели."/>
               </WrapPanel>
               <TextBlock x:Name="CheckTargetHint" Classes="muted" Margin="0,-4,0,0"/>
+              <Border BorderBrush="{DynamicResource LineSoft}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="h2" Text="Диагностика IPv6"/>
+                  <TextBlock x:Name="Ipv6Hint" Classes="muted"/>
+                  <ComboBox x:Name="Ipv6SourceBox" HorizontalAlignment="Stretch"
+                            SelectionChanged="OnIpv6ChoiceChanged"
+                            AutomationProperties.Name="Исходный IPv6-адрес для разовой проверки"/>
+                  <WrapPanel>
+                    <Button x:Name="BtnIpv6" Classes="primary" Content="Проверить IPv6" Click="OnCheckIpv6" Margin="0,0,8,4"/>
+                    <Button x:Name="BtnIpv6History" Content="Последний фоновый замер" IsVisible="False"
+                            Click="OnShowScheduledIpv6" Margin="0,0,8,4"/>
+                    <Button Content="Расписание" Classes="ghost" Click="OnIpv6Settings" Margin="0,0,0,4"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
               <StackPanel x:Name="ToolActivity" IsVisible="False" Spacing="7">
                 <TextBlock x:Name="ToolStatus" Foreground="{DynamicResource Accent}" FontSize="12"
                            TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -391,6 +406,31 @@
           </Border>
         </StackPanel>
         <StackPanel x:Name="SettingsMonitoring" Spacing="12" IsVisible="False">
+          <Border Classes="card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,10,Auto">
+                <TextBlock Classes="h2" Text="Диагностика IPv6" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <ToggleSwitch x:Name="SwIpv6" Grid.Column="2" AutomationProperties.Name="Сбор диагностики IPv6 по расписанию"/>
+              </Grid>
+              <TextBlock Classes="muted" Text="Фоновые проверки записываются в журнал и отчёт. Для сравнения адресов выберите «Все активные»."/>
+              <StackPanel Spacing="5">
+                <TextBlock Text="Исходный IPv6-адрес"/>
+                <ComboBox x:Name="ScheduledIpv6Source" HorizontalAlignment="Stretch"
+                          SelectionChanged="OnIpv6ChoiceChanged"
+                          AutomationProperties.Name="Исходный IPv6-адрес по расписанию"/>
+              </StackPanel>
+              <StackPanel Spacing="5">
+                <TextBlock Text="Цель проверки"/>
+                <TextBox x:Name="Ipv6TargetBox" MaxLength="2048" Watermark="Домен, IPv6-адрес или URL"
+                         AutomationProperties.Name="Адрес для диагностики IPv6"/>
+              </StackPanel>
+              <Grid ColumnDefinitions="*,10,Auto">
+                <TextBlock Text="Интервал, мин." TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <NumericUpDown Grid.Column="2" x:Name="NumIpv6" Width="134" Minimum="1" Maximum="1440"
+                               Increment="1" AutomationProperties.Name="Интервал диагностики IPv6 в минутах"/>
+              </Grid>
+            </StackPanel>
+          </Border>
           <Border Classes="card">
             <StackPanel Spacing="12">
               <TextBlock Classes="h2" Text="Частота проверок"/>

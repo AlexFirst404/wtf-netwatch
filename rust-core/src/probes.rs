@@ -649,7 +649,7 @@ pub async fn icmp(host: &str, timeout_ms: u64) -> ProbeResult {
     p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
     p
 }
-fn parse_ping(text: &str) -> Option<f64> {
+pub(crate) fn parse_ping(text: &str) -> Option<f64> {
     static R: OnceLock<regex::Regex> = OnceLock::new();
     let r = R.get_or_init(|| {
         regex::Regex::new(r"(?i)(?:time|время)\s*([=<])\s*(\d+(?:[.,]\d+)?)\s*(?:ms|мс)").unwrap()

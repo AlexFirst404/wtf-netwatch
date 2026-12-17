@@ -58,6 +58,8 @@ namespace WtfNetWatch
                 text.AppendLine("Пульс: " + Store.PulseTicks + " проб, " + Store.PulseDownTicks + " неуспешных; полные замеры в памяти: " + Store.Rows.Count);
                 text.AppendLine("\nПоследний полный замер (доказательства и рекомендации):");
                 if (Store.Rows.Count > 0) text.AppendLine(System.Text.Json.JsonSerializer.Serialize(Store.Rows[^1], NativeBridge.Json));
+                if (Store.LastManualIpv6 != null) text.AppendLine("\n" + Store.LastManualIpv6);
+                if (Store.LastScheduledIpv6 != null) text.AppendLine("\n" + Store.LastScheduledIpv6);
                 text.AppendLine("\nИнциденты сеанса (последние 2000):");
                 foreach (var incident in Store.Incidents) text.AppendLine(System.Text.Json.JsonSerializer.Serialize(incident, NativeBridge.Json));
                 if (Store.Current != null) text.AppendLine(System.Text.Json.JsonSerializer.Serialize(Store.Current, NativeBridge.Json));

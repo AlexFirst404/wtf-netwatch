@@ -31,6 +31,10 @@ pub struct Config {
     pub sites: Vec<String>,
     pub speed_test_enabled: bool,
     pub speed_test_minutes: u64,
+    pub ipv6_enabled: bool,
+    pub ipv6_minutes: u64,
+    pub ipv6_source: String,
+    pub ipv6_target: String,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -52,6 +56,10 @@ impl Default for Config {
             ],
             speed_test_enabled: false,
             speed_test_minutes: 60,
+            ipv6_enabled: false,
+            ipv6_minutes: 5,
+            ipv6_source: "all".into(),
+            ipv6_target: "https://example.com/".into(),
         }
     }
 }
@@ -64,6 +72,7 @@ impl Config {
         c.heavy_minutes = c.heavy_minutes.clamp(1, 1440);
         c.site_check_minutes = c.site_check_minutes.clamp(1, 1440);
         c.speed_test_minutes = c.speed_test_minutes.clamp(5, 10080);
+        c.ipv6_minutes = c.ipv6_minutes.clamp(1, 1440);
         c.alert_latency_ms = c.alert_latency_ms.clamp(20, 60000);
         c.alert_jitter_ms = c.alert_jitter_ms.clamp(5, 60000);
         c.alert_loss_pct = c.alert_loss_pct.clamp(1., 100.);
@@ -127,6 +136,7 @@ pub fn start(value: Value) -> Result<Value, String> {
             urgent,
         )),
         crate::runtime().spawn(extras_worker(config.clone(), token.clone())),
+        crate::runtime().spawn(ipv6_worker(config.clone(), context, token.clone())),
     ];
     *engine = Some(Engine {
         config,
@@ -504,6 +514,88 @@ async fn full_cycle(c: &Context, cfg: &Config) -> Value {
     })
 }
 
+fn ipv6_sources(context: &Context, source: &str) -> Vec<String> {
+    if source != "all" {
+        return vec![source.to_owned()];
+    }
+    let mut addresses = Vec::new();
+    for adapter in context.adapters.iter().filter(|a| a.up) {
+        for value in &adapter.addresses {
+            let Ok(ip) = value.parse::<std::net::Ipv6Addr>() else {
+                continue;
+            };
+            if ip.is_loopback()
+                || ip.is_unspecified()
+                || ip.is_multicast()
+                || ip.is_unicast_link_local()
+                || ip.to_ipv4_mapped().is_some()
+            {
+                continue;
+            }
+            let address = ip.to_string();
+            if !addresses.contains(&address) {
+                addresses.push(address);
+            }
+        }
+    }
+    addresses
+}
+
+// IPv6 is an opt-in measurement. Its failures never feed the system outage detector.
+async fn ipv6_worker(
+    config: Arc<RwLock<Config>>,
+    context: Arc<RwLock<Context>>,
+    token: CancellationToken,
+) {
+    let mut previous = None;
+    let mut due = Instant::now();
+    'worker: while sleep_or_cancel(2, &token).await {
+        let settings = {
+            let c = config.read().unwrap_or_else(|e| e.into_inner());
+            c.ipv6_enabled
+                .then(|| (c.ipv6_source.clone(), c.ipv6_target.clone(), c.ipv6_minutes))
+        };
+        let Some((source, target, minutes)) = settings.as_ref() else {
+            previous = None;
+            continue;
+        };
+        if settings == previous && Instant::now() < due {
+            continue;
+        }
+        let sources = {
+            let net = context.read().unwrap_or_else(|e| e.into_inner());
+            // Wait for the first adapter snapshot at startup.
+            if source == "all" && !net.available && net.error.is_empty() {
+                continue;
+            }
+            ipv6_sources(&net, source)
+        };
+        let mut reports = Vec::new();
+        for address in &sources {
+            let request = json!({"target":target, "source":address});
+            let result = tokio::select! {
+                _ = token.cancelled() => return,
+                result = crate::diagnostic_tools::ipv6_diagnostics::run(&request, &token) => result
+            };
+            reports.push(match result {
+                Ok(data) => data["Report"].as_str().unwrap_or_default().to_owned(),
+                Err(error) => format!("IPv6 · {address}\n{error}"),
+            });
+            let c = config.read().unwrap_or_else(|e| e.into_inner());
+            if !c.ipv6_enabled || c.ipv6_source != *source || c.ipv6_target != *target {
+                previous = None;
+                continue 'worker;
+            }
+        }
+        if sources.is_empty() {
+            reports.push("Нет активных IPv6-адресов для групповой проверки. Локальные адреса можно проверить по отдельности.".into());
+        }
+        send("ipv6", json!({"At":stamp(), "Report":reports.join("\n\n")}));
+        due = Instant::now() + Duration::from_secs(minutes * 60);
+        previous = settings;
+    }
+}
+
 async fn extras_worker(config: Arc<RwLock<Config>>, token: CancellationToken) {
     let mut last_sites: Option<Instant> = None;
     let mut last_speed: Option<Instant> = None;
@@ -566,5 +658,37 @@ mod tests {
         let c = Config::parse(json!({"LogKeepDays":0})).unwrap();
         assert_eq!(c.log_keep_days, 0);
         assert_eq!(c.pulse_seconds, 1);
+        assert!(!c.ipv6_enabled);
+    }
+
+    #[test]
+    fn ipv6_batch_keeps_both_sources_and_ignores_local_or_inactive_addresses() {
+        let active = network::Adapter {
+            up: true,
+            addresses: [
+                "192.0.2.1",
+                "::1",
+                "fe80::1%4",
+                "fe80::2",
+                "::ffff:192.0.2.1",
+                "2001:db8::1",
+                "2001:db8::2",
+                "2001:db8::1",
+            ]
+            .map(String::from)
+            .to_vec(),
+            ..Default::default()
+        };
+        let down = network::Adapter {
+            addresses: vec!["2001:db8::3".into()],
+            ..Default::default()
+        };
+        let net = Context {
+            adapters: vec![active, down],
+            ..Default::default()
+        };
+        assert_eq!(ipv6_sources(&net, "all"), ["2001:db8::1", "2001:db8::2"]);
+        assert_eq!(ipv6_sources(&net, "fe80::1%4"), ["fe80::1%4"]);
+        assert_eq!(ipv6_sources(&net, ""), [""]);
     }
 }

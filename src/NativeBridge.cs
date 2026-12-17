@@ -103,6 +103,7 @@ namespace WtfNetWatch
             App.Cfg2.AlertLatencyMs, App.Cfg2.AlertJitterMs, App.Cfg2.AlertLossPct,
             App.Cfg2.LogKeepDays, Cfg.LogDir,
             App.Cfg2.SiteCheckEnabled, App.Cfg2.SiteCheckMinutes,
+            App.Cfg2.Ipv6Enabled, App.Cfg2.Ipv6Minutes, App.Cfg2.Ipv6Source, App.Cfg2.Ipv6Target,
                 Sites = sites, App.Cfg2.SpeedTestEnabled, App.Cfg2.SpeedTestMinutes
             };
         }

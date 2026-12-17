@@ -141,6 +141,7 @@ namespace WtfNetWatch.Ui
             AddToolIcon(BtnCheckAll, "refresh");
             AddToolIcon(BtnCheckSite, "scan");
             AddToolIcon(BtnPing, "ping");
+            AddToolIcon(BtnIpv6, "globe");
             AddToolIcon(BtnTrace, "route");
             AddToolIcon(BtnDiag, "report");
             AddToolIcon(BtnCancelCheck, "cross");
@@ -728,7 +729,7 @@ namespace WtfNetWatch.Ui
         object activeToolCaption;
         string activeToolName;
 
-        Button[] ToolButtons() => new[] { BtnPathTrace, BtnSpeed, BtnStab, BtnCheckAll, BtnCheckSite, BtnPing, BtnTrace, BtnDiag };
+        Button[] ToolButtons() => new[] { BtnPathTrace, BtnSpeed, BtnStab, BtnCheckAll, BtnCheckSite, BtnPing, BtnTrace, BtnDiag, BtnIpv6, BtnIpv6History };
 
         void OnCancelCheck(object sender, RoutedEventArgs e) => CancelCheck();
 
@@ -773,10 +774,11 @@ namespace WtfNetWatch.Ui
             activeToolCaption = owner.Content;
             activeToolName = AutomationProperties.GetName(owner);
             bool canCancel = owner != BtnDiag;
-            bool localCancel = owner == BtnSpeed || owner == BtnStab || owner == BtnCheckAll;
+            bool localCancel = owner == BtnSpeed || owner == BtnStab || owner == BtnCheckAll || owner == BtnIpv6;
             foreach (var button in ToolButtons()) button.IsEnabled = button == owner && localCancel;
             if (localCancel) SetToolCaption(owner, "cross", "Отменить");
             UrlBox.IsEnabled = StabCount.IsEnabled = StabMode.IsEnabled = StabMinutes.IsEnabled = false;
+            Ipv6SourceBox.IsEnabled = false;
             foreach (var control in SiteList.Children)
                 if (control is Button button) button.IsEnabled = false;
             CheckAddressError.IsVisible = false;
@@ -784,7 +786,7 @@ namespace WtfNetWatch.Ui
             SetToolStatus(status);
             ToolActivity.IsVisible = owner != BtnSpeed;
             ToolProgress.IsVisible = ToolProgress.IsIndeterminate = owner != BtnSpeed;
-            BtnCancelCheck.IsVisible = canCancel && owner != BtnSpeed;
+            BtnCancelCheck.IsVisible = canCancel && owner != BtnSpeed && owner != BtnIpv6;
             BtnCancelCheck.IsEnabled = true;
             if (owner == BtnPathTrace || owner == BtnDiag) PageChecks.Offset = default;
             return true;
@@ -822,8 +824,11 @@ namespace WtfNetWatch.Ui
                             try
                             {
                                 finished?.Invoke(error);
-                                if (toolCancelRequested && (activeToolButton != BtnStab || checkedStability == null))
-                                    SetToolResult(null);
+                                if (toolCancelRequested)
+                                {
+                                    if (activeToolButton != BtnIpv6 && (activeToolButton != BtnStab || checkedStability == null))
+                                        SetToolResult(null);
+                                }
                                 else if (error != null && activeToolButton != BtnSpeed) SetToolResult(error);
                             }
                             finally
@@ -835,6 +840,7 @@ namespace WtfNetWatch.Ui
                                 AutomationProperties.SetName(activeToolButton, activeToolName);
                                 foreach (var button in ToolButtons()) button.IsEnabled = true;
                                 UrlBox.IsEnabled = StabCount.IsEnabled = StabMode.IsEnabled = StabMinutes.IsEnabled = true;
+                                Ipv6SourceBox.IsEnabled = true;
                                 ToolProgress.IsVisible = BtnCancelCheck.IsVisible = false;
                                 activeToolButton = null;
                                 toolRunning = false;
@@ -1023,6 +1029,7 @@ namespace WtfNetWatch.Ui
         void RefreshCheckTarget()
         {
             string target = ControlTarget();
+            RefreshIpv6Hint();
             if (string.IsNullOrWhiteSpace(UrlBox.Text))
             {
                 CheckTargetHint.Text = "Для Ping, трассировки и стабильности по умолчанию: " + target;

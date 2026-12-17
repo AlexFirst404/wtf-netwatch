@@ -110,6 +110,11 @@ namespace WtfNetWatch
                     Store.WriteSample(sample);
                     StatusLine = sample.Detail;
                     break;
+                case "ipv6":
+                    string ipv6 = data.GetProperty("Report").GetString();
+                    var completed = data.GetProperty("At").GetDateTimeOffset().ToLocalTime();
+                    lock (Store.Lock) Store.LastScheduledIpv6 = $"IPv6 по расписанию · {completed:dd.MM.yyyy HH:mm:ss zzz}\n{ipv6}";
+                    break;
                 case "site":
                     var site = data.Deserialize<SiteResult>(NativeBridge.Json);
                     lock (Store.Lock)

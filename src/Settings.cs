@@ -18,6 +18,10 @@ namespace WtfNetWatch
         public int PulseSeconds = 1;
         public int FullSeconds = 15;
         public int HeavyMinutes = 5;
+        public bool Ipv6Enabled = false;
+        public int Ipv6Minutes = 5;
+        public string Ipv6Source = "all";
+        public string Ipv6Target = "https://example.com/";
 
         // ── поведение окна
         public bool MinimizeToTray = true;
@@ -99,6 +103,10 @@ namespace WtfNetWatch
                         case "pulseseconds": s.PulseSeconds = Int(v, s.PulseSeconds); break;
                         case "fullseconds": s.FullSeconds = Int(v, s.FullSeconds); break;
                         case "heavyminutes": s.HeavyMinutes = Int(v, s.HeavyMinutes); break;
+                        case "ipv6enabled": s.Ipv6Enabled = Bool(v, s.Ipv6Enabled); break;
+                        case "ipv6minutes": s.Ipv6Minutes = Int(v, s.Ipv6Minutes); break;
+                        case "ipv6source": s.Ipv6Source = v; break;
+                        case "ipv6target": s.Ipv6Target = v; break;
                         case "minimizetotray": s.MinimizeToTray = Bool(v, s.MinimizeToTray); break;
                         case "startminimized": s.StartMinimized = Bool(v, s.StartMinimized); break;
                         case "closetotray": s.CloseToTray = Bool(v, s.CloseToTray); break;
@@ -151,6 +159,10 @@ namespace WtfNetWatch
                 sb.AppendLine("pulseSeconds=" + PulseSeconds.ToString(Cfg.Inv));
                 sb.AppendLine("fullSeconds=" + FullSeconds.ToString(Cfg.Inv));
                 sb.AppendLine("heavyMinutes=" + HeavyMinutes.ToString(Cfg.Inv));
+                sb.AppendLine("ipv6Enabled=" + B(Ipv6Enabled));
+                sb.AppendLine("ipv6Minutes=" + Ipv6Minutes.ToString(Cfg.Inv));
+                sb.AppendLine("ipv6Source=" + Ipv6Source);
+                sb.AppendLine("ipv6Target=" + Ipv6Target);
                 sb.AppendLine();
                 sb.AppendLine("minimizeToTray=" + B(MinimizeToTray));
                 sb.AppendLine("startMinimized=" + B(StartMinimized));
@@ -201,6 +213,7 @@ namespace WtfNetWatch
             if (FullSeconds < 5) FullSeconds = 5;
             if (FullSeconds > 600) FullSeconds = 600;
             if (HeavyMinutes < 1) HeavyMinutes = 1;
+            Ipv6Minutes = Math.Clamp(Ipv6Minutes, 1, 1440);
             if (SpeedTestMinutes < 5) SpeedTestMinutes = 5;
             if (SiteCheckMinutes < 1) SiteCheckMinutes = 1;
             if (LogKeepDays < 0) LogKeepDays = 0;
