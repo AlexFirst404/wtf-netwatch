@@ -72,6 +72,7 @@ namespace WtfNetWatch.Ui
             SwNotifySite.IsChecked = s.NotifyOnSite;
             SwSound.IsChecked = s.SoundOnOutage;
             SwSites.IsChecked = s.SiteCheckEnabled;
+            ShowIpMode(s.Ipv6Only);
             SwIpv6.IsChecked = s.Ipv6Enabled;
             NumIpv6.Value = s.Ipv6Minutes;
             Ipv6TargetBox.Text = s.Ipv6Target;
@@ -110,6 +111,7 @@ namespace WtfNetWatch.Ui
                 return;
             }
             var s = App.Cfg2.Copy();
+            s.Ipv6Only = SwIpv6Only.IsChecked == true;
             s.Ipv6Enabled = SwIpv6.IsChecked == true;
             s.Ipv6Minutes = (int)(NumIpv6.Value ?? 5);
             s.Ipv6Source = (ScheduledIpv6Source.SelectedItem as Ipv6Choice)?.Address ?? s.Ipv6Source;
@@ -146,7 +148,7 @@ namespace WtfNetWatch.Ui
             }
             bool autoCheckChanged = App.Cfg2.AutoCheckUpdates != s.AutoCheckUpdates;
             bool sourceChanged = App.Cfg2.Ipv6Source != s.Ipv6Source;
-            App.Cfg2 = s;
+            ApplyNetworkSettings(s);
             if (sourceChanged) RefreshIpv6Sources(resetManual: true);
             s.ApplyToCfg();
             if (autoCheckChanged) ConfigureUpdateTimer();

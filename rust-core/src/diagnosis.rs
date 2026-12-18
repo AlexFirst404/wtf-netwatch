@@ -24,6 +24,7 @@ const CATALOGUE:&[(&str,i32,&str,&str,&str)]=&[
     ("GAP",0,"перерыв в наблюдении","Время сна или остановки не является измеренной доступностью.","Нет наблюдений"),
     ("LOCAL_ADAPTER_DOWN",3,"нет активного сетевого подключения","Проверьте кабель, Wi-Fi и состояние адаптера в настройках системы.","Локальная сеть"),
     ("NO_ROUTE",3,"маршрут наружу не определён","Проверьте адрес и шлюз адаптера, DHCP и маршруты VPN.","Маршрутизация"),
+    ("IPV6_NO_ROUTE",3,"нет маршрута IPv6","Проверьте, выдан ли IPv6-адрес, есть ли маршрут IPv6 на роутере и поддерживает ли VPN IPv6.","Маршрутизация IPv6"),
     ("OUTAGE",3,"внешнее соединение недоступно","Сравните с другим устройством, затем проверьте роутер и трассировку. Эти пробы не определяют виновника однозначно.","Причина не установлена"),
     ("VPN_OR_UPSTREAM",3,"нет обмена через туннельный маршрут","Сравните тот же тест с VPN и без него. Сам факт туннеля не отделяет проблему VPN от провайдера или фильтрации.","Туннель / внешняя сеть"),
     ("PROXY_ERROR",2,"запрос через прокси не проходит","Проверьте адрес, порт и авторизацию прокси: прямой запрос к тому же сайту проходит.","Прокси"),
@@ -56,7 +57,27 @@ fn verdict(
         evidence,
     }
 }
-pub fn classify(c: &Context, e: &Evidence, latency_threshold: u64) -> Verdict {
+pub fn classify_mode(
+    c: &Context,
+    e: &Evidence,
+    latency_threshold: u64,
+    ipv6_only: bool,
+) -> Verdict {
+    let mut result = classify(c, e, latency_threshold);
+    if ipv6_only {
+        if result.code == "NO_ROUTE" {
+            result = verdict("IPV6_NO_ROUTE", "ОС не нашла маршрут к контрольному IPv6-адресу. Прямые проверки HTTPS по IPv6 не прошли.", "medium", result.evidence);
+        }
+        result.evidence.insert(
+            0,
+            "Режим «Только IPv6». Доступность IPv4 не проверялась. Явный прокси не используется."
+                .into(),
+        );
+    }
+    result
+}
+
+fn classify(c: &Context, e: &Evidence, latency_threshold: u64) -> Verdict {
     if e.ip.is_empty() && e.named.is_empty() && e.proxy.is_none() {
         return verdict(
             "WAITING",
@@ -82,7 +103,9 @@ pub fn classify(c: &Context, e: &Evidence, latency_threshold: u64) -> Verdict {
         ),
         "Прямые пробы следуют системным маршрутам, включая VPN, без явного прокси.".into(),
     ];
-    if c.available {
+    if c.available && !c.route_available {
+        facts.push("ОС не определила маршрут к контрольному узлу.".into());
+    } else if c.available {
         facts.push(format!(
             "Маршрут к {}: {} → {}. Туннель для этой цели: {}. У других целей маршрут может отличаться.",
             if c.route_target.is_empty() { "контрольному IP" } else { &c.route_target },

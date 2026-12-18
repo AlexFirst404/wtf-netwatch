@@ -394,7 +394,7 @@ namespace WtfNetWatch.Ui
                 return;
             }
             Sample last = null;
-            int total, okN = 0, measuredN = 0, badSec = 0, incCount, downFor = 0, stripSeconds = 0;
+            int okN = 0, measuredN = 0, badSec = 0, incCount, downFor = 0, stripSeconds = 0;
             bool up = true; double? pulseMs = null, jitter; string at = "", mtbf, pulseMethod = "связь";
             DateTime started, now = DateTime.Now;
             DateTime? outageStart = null;
@@ -406,12 +406,8 @@ namespace WtfNetWatch.Ui
             lock (Store.Lock)
             {
                 started = Store.StartedAt;
-                total = Store.Rows.Count;
-                if (total > 0)
-                {
-                    last = Store.Rows[^1];
-                    at = last.Ts.ToString("HH:mm:ss", Inv);
-                }
+                last = Store.LatestSample;
+                if (last != null) at = last.Ts.ToString("HH:mm:ss", Inv);
                 for (int i = 0; i < Store.Rows.Count; i++)
                 {
                     var r = Store.Rows[i];
@@ -424,14 +420,14 @@ namespace WtfNetWatch.Ui
                 downSeconds = Store.PulseDownSeconds;
                 outageStart = Store.DownSince;
                 jitter = Store.PulseJitter(); mtbf = Store.Mtbf(); loss = Store.RecentLossPct();
-                int take = Math.Min(180, Store.Pulse.Count);
-                for (int i = Store.Pulse.Count - take; i < Store.Pulse.Count; i++) strip.Add(Store.Pulse[i].Up);
-                if (Store.Pulse.Count > 0)
+                int first = Math.Max(0, Store.Pulse.Count - 180);
+                while (first < Store.Pulse.Count && Store.Pulse[first].Ts < Store.ModeSince) first++;
+                for (int i = first; i < Store.Pulse.Count; i++) strip.Add(Store.Pulse[i].Up);
+                if (Store.LatestPulse is { } lp)
                 {
-                    var lp = Store.Pulse[^1];
                     up = lp.Up; pulseMs = lp.Ms;
                     pulseMethod = string.IsNullOrWhiteSpace(lp.Src) ? "связь" : lp.Src;
-                    stripSeconds = Math.Max(0, (int)(lp.Ts - Store.Pulse[Store.Pulse.Count - take].Ts).TotalSeconds);
+                    stripSeconds = Math.Max(0, (int)(lp.Ts - Store.Pulse[first].Ts).TotalSeconds);
                     if (!lp.Up && outageStart.HasValue) downFor = Math.Max(0, (int)(lp.Ts - outageStart.Value).TotalSeconds);
                 }
                 if (page == 0)
@@ -458,14 +454,19 @@ namespace WtfNetWatch.Ui
             if (page == 2) RefreshIncidents();
             if (page != 0) return;
 
+            bool v6 = App.Cfg2.Ipv6Only;
+            OverviewIpv6Route.IsVisible = v6;
+            if (v6)
+                OverviewIpv6Route.Text = last == null ? "Определяем маршрут IPv6…" :
+                    "Локальный IPv6 · " + Known(last.LocalIp) + "     Внешний IPv6 · " + Known(last.EgressIp);
             int sev = last?.Sev ?? 0;
             if (!up) sev = 3;
             statusStripe.Background = new SolidColorBrush(last != null || strip.Count > 0 ? Palette.Sev(sev) : Palette.Muted);
             if (last != null)
             {
                 bool awaitingDiagnosis = !up && outageStart.HasValue && last.Ts < outageStart.Value;
-                statusCode.Text = "СОСТОЯНИЕ НА " + at + " · " + last.Verdict;
-                statusText.Text = awaitingDiagnosis ? "Внешние проверки не проходят" :
+                statusCode.Text = (v6 ? "IPv6 · " : "") + "СОСТОЯНИЕ НА " + at + " · " + last.Verdict;
+                statusText.Text = awaitingDiagnosis ? (v6 ? "Проверки IPv6 не проходят" : "Внешние проверки не проходят") :
                     !string.IsNullOrWhiteSpace(last.VerdictText) ? last.VerdictText : Verdicts.Text(last.Verdict);
                 statusText.Foreground = new SolidColorBrush(sev == 0 ? Palette.Text : Palette.Sev(sev));
                 statusDetail.Text = awaitingDiagnosis ? "Обрыв обнаружен пульсом. Причина уточняется; полный замер выше относится к предыдущему состоянию." :
@@ -476,6 +477,14 @@ namespace WtfNetWatch.Ui
                     ? !string.IsNullOrWhiteSpace(last.Advice) ? last.Advice : Verdicts.Fix(last.Verdict) : "";
                 statusFix.Text = fix;
                 fixBox.IsVisible = fix.Length > 0;
+            }
+            else
+            {
+                statusCode.Text = v6 ? "ТОЛЬКО IPv6" : "СИСТЕМНЫЙ МАРШРУТ";
+                statusText.Text = "Ожидаем первый полный замер";
+                statusText.Foreground = Palette.B(Palette.Muted);
+                statusDetail.IsVisible = fixBox.IsVisible = false;
+                ToolTip.SetTip(statusDetail, null);
             }
 
             pulseBar.Update(strip);
@@ -516,7 +525,7 @@ namespace WtfNetWatch.Ui
                     Margin = new Thickness(0, 0, 12, 0)
                 };
                 var role = new TextBlock { Text = n.Role, FontSize = 12.5, Foreground = new SolidColorBrush(Palette.Text) };
-                var ip = new TextBlock { Text = n.Ip, FontSize = 12.5, Foreground = new SolidColorBrush(Palette.Text), FontWeight = FontWeight.SemiBold };
+                var ip = new TextBlock { Text = n.Ip, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Palette.Text), FontWeight = FontWeight.SemiBold };
                 var note = Cls(new TextBlock { Text = n.Note, TextWrapping = TextWrapping.Wrap }, "faint");
                 var rtt = Cls(new TextBlock
                 {
@@ -575,9 +584,9 @@ namespace WtfNetWatch.Ui
             lock (Store.Lock)
             {
                 var from = mins > 0 ? DateTime.Now.AddMinutes(-mins) : DateTime.MinValue;
-                rows = Store.Rows.Where(r => r.Ts >= from).ToList();
-                pulse = Store.Pulse.Where(p => p.Ts >= from).ToList();
-                speed = Store.Speed.Where(x => x.Key >= from).ToList();
+                rows = Store.Rows.Where(r => r.Ts >= from && r.Ipv6Only == App.Cfg2.Ipv6Only).ToList();
+                pulse = Store.Pulse.Where(p => p.Ts >= from && p.Ipv6Only == App.Cfg2.Ipv6Only).ToList();
+                speed = Store.Speed.Where(x => x.Key >= from && x.Key >= Store.ModeSince).ToList();
             }
             var labels = rows.Select(r => r.Ts.ToString("HH:mm:ss", Inv)).ToList();
 
@@ -808,6 +817,7 @@ namespace WtfNetWatch.Ui
         void RunTool(Action work, Action<string> finished = null)
         {
             int operation = toolOperation;
+            var modeSince = Store.ModeSince;
             new Thread(() =>
             {
                 string error = null;
@@ -823,6 +833,14 @@ namespace WtfNetWatch.Ui
                         {
                             try
                             {
+                                if (modeSince != Store.ModeSince)
+                                {
+                                    StabProgress.IsVisible = SpeedActivity.IsVisible = false;
+                                    SpeedProfileBox.IsEnabled = true;
+                                    ClearModeResults();
+                                    SetToolResult(null);
+                                    return;
+                                }
                                 finished?.Invoke(error);
                                 if (toolCancelRequested)
                                 {
@@ -914,11 +932,12 @@ namespace WtfNetWatch.Ui
         void OnCheckSite(object s, RoutedEventArgs e)
         {
             if (toolRunning) return;
-            if (!TryCheckAddress(UrlBox.Text, out _, out var url) || url == null || url.AbsoluteUri.Length > 4096)
+            if (!TryCheckAddress(UrlBox.Text, out var host, out var url) || url == null || url.AbsoluteUri.Length > 4096)
             {
                 ShowCheckAddressError("Укажите домен, IP-адрес или ссылку HTTP(S) без логина и пароля.");
                 return;
             }
+            if (!AllowedToolHost(host)) return;
             Busy(BtnCheckSite, "Проверяю сайт · " + url.Authority,
                 () => Out(FormatSiteDetail(Tools2.CheckSiteDetailed(url.AbsoluteUri, 10000))));
         }
@@ -968,7 +987,8 @@ namespace WtfNetWatch.Ui
         {
             lock (Store.Lock)
             {
-                string target = Store.Rows.LastOrDefault()?.ControlTarget;
+                if (App.Cfg2.Ipv6Only) return "2606:4700:4700::1111";
+                string target = Store.LatestSample?.ControlTarget;
                 return string.IsNullOrWhiteSpace(target) ? "1.1.1.1" : target;
             }
         }
@@ -1058,9 +1078,16 @@ namespace WtfNetWatch.Ui
         string ToolTarget()
         {
             if (string.IsNullOrWhiteSpace(UrlBox.Text)) return ControlTarget();
-            if (TryCheckAddress(UrlBox.Text, out var host, out _)) return host;
+            if (TryCheckAddress(UrlBox.Text, out var host, out _)) return AllowedToolHost(host) ? host : null;
             ShowCheckAddressError("Укажите имя узла, IP-адрес или ссылку HTTP(S) без логина и пароля.");
             return null;
+        }
+
+        bool AllowedToolHost(string host)
+        {
+            if (!App.Cfg2.Ipv6Only || !IPAddress.TryParse(host, out _) || NativeIpv6(host)) return true;
+            ShowCheckAddressError("Включён режим «Только IPv6». Укажите IPv6-адрес или домен с записью AAAA.");
+            return false;
         }
 
         void OnPing(object s, RoutedEventArgs e)

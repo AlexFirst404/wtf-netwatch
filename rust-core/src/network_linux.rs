@@ -1,4 +1,4 @@
-use super::{Adapter, Context};
+use super::{route_targets, Adapter, Context, CONTROL_IPV6};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -10,8 +10,6 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 use url::Url;
-
-const CONTROL_ADDRESSES: [(&str, &str); 2] = [("-4", "1.1.1.1"), ("-6", "2606:4700:4700::1111")];
 
 // Optional desktop services can wait on IPC. Keep the entire snapshot shorter than
 // the Rust engine's three-second deadline and reap processes that stop responding.
@@ -406,7 +404,7 @@ fn read_wifi(commands: &Commands, context: &mut Context, iface: &str) {
     }
 }
 
-pub fn snapshot() -> Context {
+pub fn snapshot_for(ipv6_only: bool) -> Context {
     let commands = Commands(Instant::now() + Duration::from_millis(2600));
     let Some(links) = commands.ip::<Vec<Link>>(&["-d", "address", "show"]) else {
         return Context {
@@ -427,7 +425,9 @@ pub fn snapshot() -> Context {
 
     let mut selected_route: Option<(usize, &str, &str, Route)> = None;
     let mut route_results = 0;
-    for (family, target) in CONTROL_ADDRESSES {
+    let targets = route_targets(ipv6_only);
+    for &target in targets {
+        let family = if target == CONTROL_IPV6 { "-6" } else { "-4" };
         // Match our HTTPS probes, including policy rules restricted to TCP/443.
         // The kernel also applies UID rules to this local route lookup; guessing
         // from the main table's default would miss wg-quick and split routing.
@@ -489,12 +489,12 @@ pub fn snapshot() -> Context {
             context.route_prefix = if family == "-4" { "0.0.0.0/0" } else { "::/0" }.into();
         }
     }
-    if !context.route_available && route_results < CONTROL_ADDRESSES.len() {
+    if !context.route_available && route_results < targets.len() {
         context.available = false;
         context.error = "Не удалось проверить маршруты Linux через iproute2".into();
     }
 
-    for (family, _) in CONTROL_ADDRESSES {
+    for family in ["-4", "-6"] {
         if let Some(defaults) =
             commands.ip::<Vec<Route>>(&[family, "route", "show", "table", "all", "default"])
         {
@@ -691,6 +691,8 @@ mod tests {
             "ipv6-https-policy",
             "inactive-tun",
             "suggestive-ethernet-name",
+            "dual-stack",
+            "ipv4-only",
             "no-default-route",
         ] {
             let output = Command::new("unshare")
@@ -742,11 +744,12 @@ mod tests {
         }
         let tunnel_name = "friend-custom";
         let mut tun_file = None;
+        let plain_network = matches!(case, "dual-stack" | "ipv4-only" | "no-default-route");
         if case == "wireguard-policy" {
             command("ip", &["link", "add", tunnel_name, "type", "wireguard"]);
         } else if case == "suggestive-ethernet-name" {
             command("ip", &["link", "set", "uplink0", "name", "wg-vpn-tun"]);
-        } else if case != "no-default-route" {
+        } else if !plain_network {
             let tap = case == "tap-custom";
             if case == "inactive-tun" {
                 command("ip", &["tuntap", "add", "dev", tunnel_name, "mode", "tun"]);
@@ -775,7 +778,7 @@ mod tests {
                 tun_file = Some(file);
             }
         }
-        if !matches!(case, "suggestive-ethernet-name" | "no-default-route") {
+        if case != "suggestive-ethernet-name" && !plain_network {
             command(
                 "ip",
                 &["address", "add", "10.88.0.2/24", "dev", tunnel_name],
@@ -792,6 +795,29 @@ mod tests {
             }
         }
         match case {
+            "dual-stack" => {
+                for address in ["2001:db8:49::a/64", "2001:db8:49::b/64"] {
+                    command(
+                        "ip",
+                        &["-6", "address", "add", address, "dev", "uplink0", "nodad"],
+                    );
+                }
+                command(
+                    "ip",
+                    &[
+                        "-6",
+                        "route",
+                        "add",
+                        "default",
+                        "via",
+                        "fe80::1",
+                        "dev",
+                        "uplink0",
+                        "src",
+                        "2001:db8:49::b",
+                    ],
+                );
+            }
             "tun-custom" | "tap-custom" => {
                 command("ip", &["route", "replace", "default", "dev", tunnel_name]);
                 // Simulate older/minimal link JSON without info_kind; the real
@@ -925,13 +951,35 @@ mod tests {
             }
             _ => {}
         }
-        let context = snapshot();
+        let context = super::super::snapshot();
         assert!(context.available, "{case}: {}", context.error);
         if case == "no-default-route" {
             assert!(!context.route_available && context.selected.is_none());
             return;
         }
         assert!(context.route_available);
+        if plain_network {
+            assert_eq!(context.route_target, "1.1.1.1");
+            assert_eq!(context.exit_ip, "192.0.2.2");
+            let strict = snapshot_for(true);
+            assert!(strict.available, "{case}: {}", strict.error);
+            assert!(strict
+                .adapters
+                .iter()
+                .any(|nic| nic.addresses.iter().any(|ip| ip == "192.0.2.2")));
+            if case == "dual-stack" {
+                let nic = strict.selected.as_ref().unwrap();
+                assert!(strict.route_available);
+                assert_eq!(strict.route_target, CONTROL_IPV6);
+                assert_eq!(strict.local_ipv6(), "2001:db8:49::b");
+                assert_eq!(strict.gateway_ipv6(), format!("fe80::1%{}", nic.ipv6_index));
+                assert!(nic.addresses.iter().any(|ip| ip == "2001:db8:49::a"));
+            } else {
+                assert!(!strict.route_available && strict.selected.is_none());
+                assert!(strict.local_ipv6().is_empty() && strict.gateway_ipv6().is_empty());
+            }
+            return;
+        }
         let selected = context.selected.as_ref().unwrap();
         if matches!(
             case,
@@ -960,11 +1008,11 @@ mod tests {
             assert_eq!(context.vpn_name, tunnel_name);
             assert_eq!(context.physical.as_ref().unwrap().name, "uplink0");
             if case.starts_with("ipv6-") {
-                assert_eq!(context.route_target, CONTROL_ADDRESSES[1].1);
+                assert_eq!(context.route_target, CONTROL_IPV6);
                 assert_eq!(context.exit_ip, "fd77::2");
                 assert_eq!(context.route_prefix, "::/0");
             } else {
-                assert_eq!(context.route_target, CONTROL_ADDRESSES[0].1);
+                assert_eq!(context.route_target, "1.1.1.1");
                 assert_eq!(context.exit_ip, "10.88.0.2");
                 assert_eq!(context.route_prefix, "0.0.0.0/0");
             }

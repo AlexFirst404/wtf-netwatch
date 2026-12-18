@@ -251,5 +251,35 @@ class AbiTests(unittest.TestCase):
             self.assertTrue(any(sample is not None for sample in result["Samples"]), result)
 
 
+    def test_16_ipv6_only_rejects_v4_even_when_working(self):
+        self.assertTrue(self.site("/ok")["Basic"]["Ok"])
+        for action in ("ping", "trace", "stability"):
+            with self.subTest(action=action), self.assertRaisesRegex(RuntimeError, "IPv6"):
+                call(action, target="127.0.0.1", count=1, ipv6_only=True)
+        refused = self.site("/ok", ipv6_only=True)["Basic"]
+        self.assertFalse(refused["Ok"])
+        self.assertIn("IPv6", refused["Error"])
+        self.assertTrue(self.site("/ok", ipv6_only=False)["Basic"]["Ok"])
+
+    def test_17_ipv6_only_allows_ipv6_and_relative_redirect(self):
+        class V6Server(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+
+        try:
+            server = V6Server(("::1", 0), Handler)
+        except OSError as error:
+            self.skipTest(f"IPv6 loopback is unavailable: {error}")
+        with server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                url = f"http://[::1]:{server.server_port}/redirect"
+                result = call("site", url=url, timeout_ms=3000, ipv6_only=True)
+                self.assertTrue(result["Basic"]["Ok"], result)
+                self.assertEqual(result["Basic"]["Ip"], "::1")
+                self.assertTrue(result["FinalUrl"].endswith("/ok"))
+            finally:
+                server.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

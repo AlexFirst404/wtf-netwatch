@@ -71,7 +71,10 @@ impl Drop for Fixture {
     }
 }
 async fn fixture(behavior: Behavior) -> Fixture {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    fixture_on(behavior, "127.0.0.1:0").await
+}
+async fn fixture_on(behavior: Behavior, bind: &str) -> Fixture {
+    let listener = TcpListener::bind(bind).await.unwrap();
     let address = listener.local_addr().unwrap();
     let mut options = Options::public(1);
     options.duration = Duration::from_millis(900);
@@ -278,11 +281,14 @@ async fn serve(stream: TcpStream, state: Arc<State>, behavior: Behavior) -> io::
 
 #[tokio::test]
 async fn throttle_measures_download_upload_actual_bytes_time_and_loaded_latency() {
-    let f = fixture(Behavior {
+    let mut f = fixture(Behavior {
         cold_delay: Duration::from_millis(150),
         ..Behavior::default()
     })
     .await;
+    // Leave room for the final delayed chunks and the confirming response on
+    // coarse Windows timers. The test compares server and client byte counts.
+    f.options.interval = Duration::from_millis(150);
     let value = run(
         f.options.clone(),
         &CancellationToken::new(),
@@ -340,7 +346,7 @@ async fn normal_window_keeps_confirmed_upload_complete_with_an_unconfirmed_tail(
     f.options.initial_chunk = 4096;
     f.options.min_chunk = 4096;
     f.options.max_chunk = 4096;
-    let client = client().unwrap();
+    let client = client(false).unwrap();
     let value = direction(
         &f.options,
         true,
@@ -370,6 +376,30 @@ async fn normal_window_keeps_confirmed_upload_complete_with_an_unconfirmed_tail(
 }
 
 #[tokio::test]
+async fn ipv6_only_speed_tests_both_directions_and_blocks_v4_endpoints() {
+    for extended in [true, false] {
+        assert!(Options::from_request(&json!({"extended":extended, "ipv6_only":true})).ipv6_only);
+    }
+    let mut f = fixture_on(Behavior::default(), "[::1]:0").await;
+    f.options.ipv6_only = true;
+    f.options.download_limit = 16 * 1024;
+    f.options.upload_limit = 16 * 1024;
+    let token = CancellationToken::new();
+    let result = run(f.options.clone(), &token, "speed-ipv6").await.unwrap();
+    assert!(result["Method"].as_str().unwrap().contains("IPv6"));
+    assert_eq!(result["DownloadBytes"], 16 * 1024);
+    assert_eq!(result["UploadBytes"], 16 * 1024);
+    for dest in ["http://127.0.0.1/", "http://[::ffff:127.0.0.1]/"] {
+        let mut options = f.options.clone();
+        options.upload = Url::parse(dest).unwrap();
+        assert!(run(options, &token, "speed-ipv6")
+            .await
+            .unwrap_err()
+            .contains("IPv6"));
+    }
+}
+
+#[tokio::test]
 async fn early_traffic_cap_is_partial_and_body_budget_is_strict() {
     let mut f = fixture(Behavior::default()).await;
     f.options.download_limit = 20 * 1024;
@@ -395,7 +425,7 @@ async fn throttle_uses_multiple_connections_only_after_measured_capacity() {
     f.options.duration = Duration::from_millis(450);
     f.options.max_chunk = 256 * 1024;
     f.options.download_limit = 16 * MIB;
-    let client = client().unwrap();
+    let client = client(false).unwrap();
     let value = direction(
         &f.options,
         false,

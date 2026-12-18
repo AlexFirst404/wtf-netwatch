@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 fn unicast(ip: Ipv6Addr) -> bool {
-    !ip.is_unspecified() && !ip.is_multicast() && ip.to_ipv4_mapped().is_none()
+    crate::probes::is_native_ipv6(ip.into())
 }
 
 fn source_address(request: &Value) -> Result<Option<SocketAddrV6>, String> {
@@ -138,7 +138,7 @@ async fn probe(
         return Err("Указан IPv4-адрес. Введите IPv6-адрес или имя узла с записью AAAA.".into());
     }
     let started = Instant::now();
-    let resolved = resolve(host, port, token, started + Duration::from_secs(4))
+    let resolved = resolve(host, port, token, started + Duration::from_secs(4), true)
         .await
         .map_err(|reason| format!("Системный DNS · {reason}"))?;
     let mut addresses = addresses_v6(resolved, scope, source);

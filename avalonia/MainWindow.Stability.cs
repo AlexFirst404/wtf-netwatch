@@ -49,7 +49,7 @@ namespace WtfNetWatch.Ui
             int count = selection switch { 1 => 60, 2 => 150, _ => 30 };
             bool continuous = selection == ContinuousStability;
             bool autoIcmp;
-            lock (Store.Lock) autoIcmp = Store.Rows.Count > 0 && Store.Rows[^1].IcmpTrusted;
+            lock (Store.Lock) autoIcmp = Store.LatestSample?.IcmpTrusted == true;
             bool icmp = StabMode.SelectedIndex switch { 1 => false, 2 => true, _ => autoIcmp };
             string method = icmp ? "ICMP" : "HTTPS";
             string status = $"Стабильность · {target} · {method}";

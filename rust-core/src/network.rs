@@ -6,7 +6,16 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 #[path = "network_linux.rs"]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::snapshot;
+pub use linux::snapshot_for;
+
+const CONTROL_IPV6: &str = "2606:4700:4700::1111";
+fn route_targets(ipv6_only: bool) -> &'static [&'static str] {
+    if ipv6_only {
+        &[CONTROL_IPV6]
+    } else {
+        &["1.1.1.1", CONTROL_IPV6]
+    }
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -55,6 +64,41 @@ pub struct Context {
     pub system_dns: Vec<String>,
 }
 impl Context {
+    // Both GetBestRoute2 and ip route get report the chosen source. The first
+    // address in the adapter inventory may be IPv4 or a different privacy address.
+    fn route_ipv6(&self, value: &str) -> String {
+        let Ok(address) = format!("[{value}]:0").parse::<std::net::SocketAddrV6>() else {
+            return String::new();
+        };
+        let ip = address.ip();
+        if ip.is_unspecified()
+            || ip.is_loopback()
+            || ip.is_multicast()
+            || ip.to_ipv4_mapped().is_some()
+        {
+            return String::new();
+        }
+        if ip.is_unicast_link_local() {
+            let scope = match address.scope_id() {
+                0 => self.selected.as_ref().map_or(0, |nic| nic.ipv6_index),
+                index => index,
+            };
+            if scope == 0 {
+                return String::new();
+            }
+            return format!("{ip}%{scope}");
+        }
+        ip.to_string()
+    }
+
+    pub fn local_ipv6(&self) -> String {
+        self.route_ipv6(&self.exit_ip)
+    }
+
+    pub fn gateway_ipv6(&self) -> String {
+        self.route_ipv6(&self.gateway)
+    }
+
     pub fn dns_servers(&self) -> Vec<String> {
         let mut dns = self
             .selected
@@ -176,8 +220,12 @@ fn looks_tunnel(name: &str, description: &str, kind: u32) -> bool {
     .iter()
     .any(|s| tag.contains(s))
 }
-#[cfg(not(any(windows, target_os = "linux")))]
 pub fn snapshot() -> Context {
+    snapshot_for(false)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn snapshot_for(_ipv6_only: bool) -> Context {
     Context {
         error: "Снимок сети не поддерживается на этой платформе".into(),
         ..Default::default()
@@ -185,12 +233,12 @@ pub fn snapshot() -> Context {
 }
 
 #[cfg(windows)]
-pub fn snapshot() -> Context {
-    unsafe { windows_snapshot() }
+pub fn snapshot_for(ipv6_only: bool) -> Context {
+    unsafe { windows_snapshot(ipv6_only) }
 }
 
 #[cfg(windows)]
-unsafe fn windows_snapshot() -> Context {
+unsafe fn windows_snapshot(ipv6_only: bool) -> Context {
     use std::{mem::size_of, ptr::null};
     use windows_sys::Win32::{
         NetworkManagement::{IpHelper::*, Ndis::IfOperStatusUp},
@@ -242,7 +290,11 @@ unsafe fn windows_snapshot() -> Context {
             }
             .into(),
             up: a.OperStatus == IfOperStatusUp,
-            metric: a.Ipv4Metric.min(a.Ipv6Metric),
+            metric: if ipv6_only {
+                a.Ipv6Metric
+            } else {
+                a.Ipv4Metric.min(a.Ipv6Metric)
+            },
             mtu: a.Mtu,
             link_mbps: (a.TransmitLinkSpeed > 0).then_some(a.TransmitLinkSpeed as f64 / 1e6),
             ..Default::default()
@@ -287,7 +339,7 @@ unsafe fn windows_snapshot() -> Context {
     }
     c.available = true;
     // GetBestRoute2 applies both prefix specificity and effective interface/route metrics.
-    for target in ["1.1.1.1", "2606:4700:4700::1111"] {
+    for &target in route_targets(ipv6_only) {
         let dest = inet(target.parse().unwrap());
         let mut route = MIB_IPFORWARD_ROW2::default();
         let mut source = SOCKADDR_INET::default();
@@ -312,7 +364,13 @@ unsafe fn windows_snapshot() -> Context {
             c.selected = c
                 .adapters
                 .iter()
-                .find(|a| a.index == route.InterfaceIndex || a.ipv6_index == route.InterfaceIndex)
+                .find(|a| {
+                    if target == CONTROL_IPV6 {
+                        a.ipv6_index == route.InterfaceIndex
+                    } else {
+                        a.index == route.InterfaceIndex
+                    }
+                })
                 .cloned();
             if c.selected.is_some() {
                 break;
@@ -532,6 +590,44 @@ unsafe fn wifi(c: &mut Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn strict_route_lookup_only_uses_the_ipv6_destination() {
+        assert_eq!(route_targets(false), ["1.1.1.1", "2606:4700:4700::1111"]);
+        assert_eq!(route_targets(true), ["2606:4700:4700::1111"]);
+    }
+
+    #[test]
+    fn ipv6_route_preserves_selected_source_and_scopes_next_hop() {
+        let mut c = Context {
+            route_available: true,
+            route_target: CONTROL_IPV6.into(),
+            exit_ip: "2001:db8::b".into(),
+            gateway: "fe80::1".into(),
+            selected: Some(Adapter {
+                index: 4,
+                ipv6_index: 16,
+                addresses: vec![
+                    "192.0.2.1".into(),
+                    "2001:db8::a".into(),
+                    "2001:db8::b".into(),
+                ],
+                gateways: vec!["192.0.2.254".into(), "fe80::1".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(c.local_ipv6(), "2001:db8::b");
+        assert_eq!(c.gateway_ipv6(), "fe80::1%16");
+        c.gateway = "fe80::2%10".into();
+        assert_eq!(c.gateway_ipv6(), "fe80::2%10");
+        for invalid in ["", "192.0.2.1", "::ffff:192.0.2.1", "::1", "::", "ff02::1"] {
+            c.exit_ip = invalid.into();
+            c.gateway = invalid.into();
+            assert!(c.local_ipv6().is_empty());
+            assert!(c.gateway_ipv6().is_empty());
+        }
+    }
+
     #[test]
     fn two_physical_nics_do_not_imply_vpn() {
         assert!(!looks_tunnel("Ethernet 2", "Intel Ethernet", 6));

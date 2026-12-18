@@ -102,6 +102,23 @@ try
           && !html.Contains(escaped.Detail) && html.Contains("Контекст, проверки и хронология"), "HTML report includes incident evidence with escaped user data");
     string raw = string.Join("", Directory.GetFiles(fixture, "*incidents*.jsonl").Select(File.ReadAllText));
     Check(!raw.Contains("must-not-persist") && !raw.Contains("token=private") && !raw.Contains("password"), "persisted details contain only redacted compact measurements");
+    Store.RecordSample(Sample(4050, "OUTAGE", 3, brokenDns));
+    var beforeSwitch = Store.Current;
+    Store.Pulse.Add(new PulseTick { Ts = start.AddSeconds(4051), Up = false });
+    Store.DownSince = start.AddSeconds(4051);
+    Store.LastSpeed = 90;
+    int timelineSize = Store.Rows.Count;
+    Store.BeginNetworkMode(start.AddSeconds(4060));
+    Check(beforeSwitch.Outcome == "gap" && Store.DownSince == null, "switching families never announces an outage recovery");
+    Check(Store.LatestSample == null && Store.LatestPulse == null && Store.LastSpeed == null, "old network results are hidden during the first probe");
+    Store.RecordSample(Sample(4058, "OUTAGE", 3, brokenDns));
+    Check(Store.Rows.Count == timelineSize && Store.Current == null, "late old measurements cannot reopen incidents or overwrite the session timeline");
+    var v6 = Sample(4061, "IPV6_NO_ROUTE", 3);
+    v6.Ipv6Only = true;
+    Store.RecordSample(v6);
+    Check(Store.LatestSample == v6 && Store.Current.Before == null && Store.Current.Latest.PulseSamples == 0,
+          "IPv6 incident evidence excludes previous auto-mode measurements");
+    Store.CloseIncident(start.AddSeconds(4062));
     Console.WriteLine($"{assertions} incident regressions passed.");
 }
 finally { Directory.Delete(fixture, true); }

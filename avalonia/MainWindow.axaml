@@ -61,11 +61,22 @@
 
     <!-- ══════════ Содержимое ══════════ -->
     <Grid Grid.Column="1" RowDefinitions="Auto,*">
-      <Grid x:Name="AdapterToolbar" ColumnDefinitions="Auto,*" Margin="22,16,22,0">
-        <TextBlock Text="Адаптер" Classes="muted" VerticalAlignment="Center" Margin="0,0,9,0"/>
-        <ComboBox Grid.Column="1" x:Name="AdapterBox" MinWidth="205" MaxWidth="440" HorizontalAlignment="Left"
-                  AutomationProperties.Name="Сетевой адаптер" SelectionChanged="OnAdapterSelectionChanged"/>
-      </Grid>
+      <StackPanel x:Name="AdapterToolbar" Margin="22,16,22,0" Spacing="6">
+        <WrapPanel>
+          <Grid ColumnDefinitions="Auto,*" Margin="0,0,20,0">
+            <TextBlock Text="Адаптер" Classes="muted" VerticalAlignment="Center" Margin="0,0,9,0"/>
+            <ComboBox Grid.Column="1" x:Name="AdapterBox" MinWidth="180" MaxWidth="340" HorizontalAlignment="Left"
+                      AutomationProperties.Name="Сетевой адаптер" SelectionChanged="OnAdapterSelectionChanged"/>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+            <TextBlock Text="Только IPv6" VerticalAlignment="Center"/>
+            <ToggleSwitch x:Name="OverviewIpv6Only" Click="OnOverviewIpv6Only" VerticalAlignment="Center"
+                          ToolTip.Tip="Переключить мониторинг и сетевые проверки для всего приложения"
+                          AutomationProperties.Name="Только IPv6 для мониторинга и проверок"/>
+          </StackPanel>
+        </WrapPanel>
+        <SelectableTextBlock x:Name="OverviewIpv6Route" TextWrapping="Wrap" IsVisible="False" Classes="mono"/>
+      </StackPanel>
 
       <!-- ─────── Обзор ─────── -->
       <ScrollViewer Grid.Row="1" x:Name="PageOverview" HorizontalScrollBarVisibility="Disabled">
@@ -166,7 +177,7 @@
           <!-- проверка по адресу -->
           <Border Classes="card">
             <StackPanel Spacing="9">
-              <TextBlock Classes="h2" Text="Проверка по адресу" TextWrapping="Wrap"/>
+              <TextBlock x:Name="ChecksHeading" Classes="h2" Text="Проверка по адресу" TextWrapping="Wrap"/>
               <TextBlock Classes="muted" Text="Введите домен, IP-адрес или ссылку HTTP(S). Для Ping и трассировки из ссылки берётся только имя узла."/>
               <TextBox x:Name="UrlBox" Watermark="Например, example.com" MaxLength="4096"
                        AutomationProperties.Name="Адрес для сетевой проверки"
@@ -407,9 +418,19 @@
         </StackPanel>
         <StackPanel x:Name="SettingsMonitoring" Spacing="12" IsVisible="False">
           <Border Classes="card">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,10,Auto">
+                <TextBlock Classes="h2" Text="Только IPv6" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <ToggleSwitch x:Name="SwIpv6Only" Grid.Column="2" AutomationProperties.Name="Только IPv6 для мониторинга и проверок"/>
+              </Grid>
+              <TextBlock Classes="muted" Text="Обзор, пульс, сайты, Ping, трассировка и замеры скорости используют IPv6. Если он недоступен, приложение покажет сбой IPv6 без перехода на IPv4."/>
+              <TextBlock Classes="faint" Text="Система выбирает исходный IPv6-адрес и разрешает имена. Для сравнения адресов настройте отдельные проверки ниже."/>
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,10,Auto">
-                <TextBlock Classes="h2" Text="Диагностика IPv6" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <TextBlock Classes="h2" Text="Проверка IPv6 по адресам" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <ToggleSwitch x:Name="SwIpv6" Grid.Column="2" AutomationProperties.Name="Сбор диагностики IPv6 по расписанию"/>
               </Grid>
               <TextBlock Classes="muted" Text="Фоновые проверки записываются в журнал и отчёт. Для сравнения адресов выберите «Все активные»."/>

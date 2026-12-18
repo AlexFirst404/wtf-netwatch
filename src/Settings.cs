@@ -18,6 +18,7 @@ namespace WtfNetWatch
         public int PulseSeconds = 1;
         public int FullSeconds = 15;
         public int HeavyMinutes = 5;
+        public bool Ipv6Only;
         public bool Ipv6Enabled = false;
         public int Ipv6Minutes = 5;
         public string Ipv6Source = "all";
@@ -103,6 +104,7 @@ namespace WtfNetWatch
                         case "pulseseconds": s.PulseSeconds = Int(v, s.PulseSeconds); break;
                         case "fullseconds": s.FullSeconds = Int(v, s.FullSeconds); break;
                         case "heavyminutes": s.HeavyMinutes = Int(v, s.HeavyMinutes); break;
+                        case "ipv6only": s.Ipv6Only = Bool(v, s.Ipv6Only); break;
                         case "ipv6enabled": s.Ipv6Enabled = Bool(v, s.Ipv6Enabled); break;
                         case "ipv6minutes": s.Ipv6Minutes = Int(v, s.Ipv6Minutes); break;
                         case "ipv6source": s.Ipv6Source = v; break;
@@ -159,6 +161,7 @@ namespace WtfNetWatch
                 sb.AppendLine("pulseSeconds=" + PulseSeconds.ToString(Cfg.Inv));
                 sb.AppendLine("fullSeconds=" + FullSeconds.ToString(Cfg.Inv));
                 sb.AppendLine("heavyMinutes=" + HeavyMinutes.ToString(Cfg.Inv));
+                sb.AppendLine("ipv6Only=" + B(Ipv6Only));
                 sb.AppendLine("ipv6Enabled=" + B(Ipv6Enabled));
                 sb.AppendLine("ipv6Minutes=" + Ipv6Minutes.ToString(Cfg.Inv));
                 sb.AppendLine("ipv6Source=" + Ipv6Source);

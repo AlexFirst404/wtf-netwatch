@@ -160,14 +160,22 @@ pub(super) async fn run(
     id: &str,
 ) -> Result<Value, String> {
     let length = Length::from_request(request)?;
-    let name = host(request["target"].as_str().unwrap_or("1.1.1.1"))?;
+    let name = host(super::control_target(request))?;
+    let ipv6_only = request["ipv6_only"] == true;
     let icmp = ping || request["icmp"].as_bool().unwrap_or(false);
     enum Target {
         Icmp(String),
         Https(Url),
     }
     let target = if icmp {
-        let address = resolve(&name, 0, token, Instant::now() + Duration::from_secs(4)).await?[0];
+        let address = resolve(
+            &name,
+            0,
+            token,
+            Instant::now() + Duration::from_secs(4),
+            ipv6_only,
+        )
+        .await?[0];
         Target::Icmp(address_host(address))
     } else {
         let authority = if name.parse::<std::net::Ipv6Addr>().is_ok() {
@@ -175,7 +183,12 @@ pub(super) async fn run(
         } else {
             name.clone()
         };
-        Target::Https(parse_url(&format!("https://{authority}/"))?)
+        let url = parse_url(&format!("https://{authority}/"))?;
+        if ipv6_only {
+            // Avoid an indefinite stream of predictable failures on IPv4 literals.
+            crate::probes::check_ipv6_url(&url)?;
+        }
+        Target::Https(url)
     };
 
     let started = Instant::now();
@@ -194,7 +207,9 @@ pub(super) async fn run(
         let probe_deadline = deadline.map_or(probe_end, |end| end.min(probe_end));
         let result = match &target {
             Target::Icmp(ip) => bounded(token, probe_deadline, crate::probes::ping(ip, 1200)).await,
-            Target::Https(url) => https_latency(url, token, probe_deadline).await.map(Some),
+            Target::Https(url) => https_latency(url, token, probe_deadline, ipv6_only)
+                .await
+                .map(Some),
         };
         if token.is_cancelled()
             || (result.is_err() && deadline.is_some_and(|end| Instant::now() >= end))
@@ -275,10 +290,11 @@ pub(super) async fn run(
     };
     let mut result = measurements.result();
     result["Target"] = json!(name);
-    result["Method"] = json!(if icmp {
-        "ICMP, один разрешённый адрес"
-    } else {
-        "HTTPS напрямую: DNS, TCP, TLS и первый ответ"
+    result["Method"] = json!(match (&target, ipv6_only) {
+        (Target::Icmp(ip), true) => format!("ICMPv6 · {ip}"),
+        (Target::Icmp(_), false) => "ICMP, один разрешённый адрес".into(),
+        (Target::Https(_), true) => "HTTPS по IPv6 · DNS, TCP, TLS и первый ответ".into(),
+        (Target::Https(_), false) => "HTTPS напрямую: DNS, TCP, TLS и первый ответ".into(),
     });
     result["Verdict"] = json!(verdict);
     result["Advice"] = json!(advice);

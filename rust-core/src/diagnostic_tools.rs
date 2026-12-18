@@ -160,6 +160,9 @@ fn request_summary(request: &Value) -> Value {
     if let Some(value) = request["icmp"].as_bool() {
         safe["icmp"] = json!(value);
     }
+    if request["ipv6_only"] == true {
+        safe["ipv6_only"] = json!(true);
+    }
     if request["continuous"].as_bool() == Some(true) {
         safe["continuous"] = json!(true);
     }
@@ -202,6 +205,7 @@ async fn execute_inner(request: &Value) -> Result<Value, String> {
         id: id.clone(),
         token: token.clone(),
     };
+    let ipv6_only = request["ipv6_only"] == true;
     match action {
         "ipv6" => ipv6_diagnostics::run(request, &token).await,
         "site" => {
@@ -209,23 +213,43 @@ async fn execute_inner(request: &Value) -> Result<Value, String> {
                 request["url"].as_str().unwrap_or(""),
                 number(request, "timeout_ms", 8000, 500, 30000),
                 &token,
+                ipv6_only,
             )
             .await
         }
         "trace" => {
             trace(
-                request["target"].as_str().unwrap_or("1.1.1.1"),
+                control_target(request),
                 number(request, "max_hops", 16, 1, 30) as u32,
                 &token,
                 &id,
+                ipv6_only,
             )
             .await
         }
         "stability" | "ping" => stability_test::run(request, action == "ping", &token, &id).await,
         "speed" if request["mode"] == "full" => speed_test::full(request, &token, &id).await,
-        "speed" => speed(number(request, "seconds", 10, 3, 30), &token, &id).await,
+        "speed" => {
+            speed(
+                number(request, "seconds", 10, 3, 30),
+                &token,
+                &id,
+                ipv6_only,
+            )
+            .await
+        }
         _ => Err("Неизвестный инструмент".into()),
     }
+}
+
+fn control_target(request: &Value) -> &str {
+    request["target"]
+        .as_str()
+        .unwrap_or(if request["ipv6_only"] == true {
+            "2606:4700:4700::1111"
+        } else {
+            "1.1.1.1"
+        })
 }
 
 fn number(value: &Value, key: &str, default: u64, min: u64, max: u64) -> u64 {
@@ -329,15 +353,23 @@ async fn resolve(
     port: u16,
     token: &CancellationToken,
     deadline: Instant,
+    ipv6_only: bool,
 ) -> Result<Vec<SocketAddr>, String> {
-    if let Ok(ip) = name.trim_matches(['[', ']']).parse::<IpAddr>() {
-        return Ok(vec![SocketAddr::new(ip, port)]);
-    }
-    if name.contains('%') {
+    let literal = if let Ok(ip) = name.trim_matches(['[', ']']).parse::<IpAddr>() {
+        Some(SocketAddr::new(ip, port))
+    } else if name.contains('%') {
         let address = format!("[{name}]:{port}")
             .parse::<std::net::SocketAddrV6>()
             .map_err(|_| "Некорректный IPv6-адрес с номером интерфейса")?;
-        return Ok(vec![SocketAddr::V6(address)]);
+        Some(SocketAddr::V6(address))
+    } else {
+        None
+    };
+    if let Some(address) = literal {
+        if ipv6_only && !crate::probes::is_native_ipv6(address.ip()) {
+            return Err("В режиме «Только IPv6» укажите IPv6-адрес или имя с записью AAAA.".into());
+        }
+        return Ok(vec![address]);
     }
     bounded(token, deadline, async {
         // A system resolver call cannot be forcibly cancelled. Its permit stays
@@ -360,12 +392,17 @@ async fn resolve(
                     )
                 })?;
             let mut result = Vec::new();
-            for value in values.take(32) {
+            for value in values
+                .filter(|addr| !ipv6_only || crate::probes::is_native_ipv6(addr.ip()))
+                .take(32)
+            {
                 if !result.contains(&value) {
                     result.push(value);
                 }
             }
-            if result.is_empty() {
+            if result.is_empty() && ipv6_only {
+                Err("Системный DNS не вернул подходящий IPv6-адрес. Проверьте запись AAAA.".into())
+            } else if result.is_empty() {
                 Err("DNS не вернул адресов для этого имени".into())
             } else {
                 Ok(result)
@@ -440,15 +477,20 @@ async fn fetch_hop(
     deadline: Instant,
     output: &mut HopResult,
     stage: &mut String,
+    ipv6_only: bool,
 ) -> Result<(), String> {
     let hostname = url
         .host_str()
         .ok_or("В адресе нет имени узла")?
         .trim_matches(['[', ']']);
     let port = url.port_or_known_default().ok_or("В адресе нет порта")?;
+    if ipv6_only {
+        *stage = "IPv6".into();
+        crate::probes::check_ipv6_url(url)?;
+    }
     *stage = "DNS".into();
     let start = Instant::now();
-    let addresses = resolve(hostname, port, token, deadline).await?;
+    let addresses = resolve(hostname, port, token, deadline, ipv6_only).await?;
     output.dns_ms = Some(ms(start));
     output.ips = addresses.iter().map(|a| a.ip().to_string()).collect();
     *stage = "TCP".into();
@@ -606,11 +648,23 @@ fn redirect(current: &Url, location: &str) -> Result<Url, String> {
     Ok(next)
 }
 
-pub async fn check_site(url: &str, timeout_ms: u64) -> Result<Value, String> {
-    Ok(site(url, timeout_ms.clamp(500, 30000), &CancellationToken::new()).await?["Basic"].clone())
+pub async fn check_site(url: &str, timeout_ms: u64, ipv6_only: bool) -> Result<Value, String> {
+    Ok(site(
+        url,
+        timeout_ms.clamp(500, 30000),
+        &CancellationToken::new(),
+        ipv6_only,
+    )
+    .await?["Basic"]
+        .clone())
 }
 
-async fn site(input: &str, timeout_ms: u64, token: &CancellationToken) -> Result<Value, String> {
+async fn site(
+    input: &str,
+    timeout_ms: u64,
+    token: &CancellationToken,
+    ipv6_only: bool,
+) -> Result<Value, String> {
     let started = Instant::now();
     let original = parse_url(input)?;
     let mut current = original.clone();
@@ -622,7 +676,8 @@ async fn site(input: &str, timeout_ms: u64, token: &CancellationToken) -> Result
     let mut error = String::new();
     for index in 0..=5 {
         hop = HopResult::default();
-        if let Err(e) = fetch_hop(&current, token, deadline, &mut hop, &mut stage).await {
+        if let Err(e) = fetch_hop(&current, token, deadline, &mut hop, &mut stage, ipv6_only).await
+        {
             if e == CANCELLED {
                 return Err(e);
             }
@@ -835,9 +890,17 @@ async fn trace(
     max_hops: u32,
     token: &CancellationToken,
     id: &str,
+    ipv6_only: bool,
 ) -> Result<Value, String> {
     let name = host(input)?;
-    let addresses = resolve(&name, 0, token, Instant::now() + Duration::from_secs(4)).await?;
+    let addresses = resolve(
+        &name,
+        0,
+        token,
+        Instant::now() + Duration::from_secs(4),
+        ipv6_only,
+    )
+    .await?;
     let address = addresses[0];
     progress(id, json!({"fraction":0.0,"total":max_hops,"sent":0}));
     let args = trace_args(address, max_hops);
@@ -874,17 +937,31 @@ async fn https_latency(
     url: &Url,
     token: &CancellationToken,
     deadline: Instant,
+    ipv6_only: bool,
 ) -> Result<f64, String> {
     let start = Instant::now();
     let mut hop = HopResult::default();
-    fetch_hop(url, token, deadline, &mut hop, &mut String::new()).await?;
+    fetch_hop(
+        url,
+        token,
+        deadline,
+        &mut hop,
+        &mut String::new(),
+        ipv6_only,
+    )
+    .await?;
     if hop.status >= 500 || hop.status == 407 {
         return Err("Контрольный сервис вернул ошибку".into());
     }
     Ok(ms(start))
 }
 
-async fn speed(seconds: u64, token: &CancellationToken, id: &str) -> Result<Value, String> {
+async fn speed(
+    seconds: u64,
+    token: &CancellationToken,
+    id: &str,
+    ipv6_only: bool,
+) -> Result<Value, String> {
     // Shared by automatic and manual tests, including their idle-latency phase.
     let _speed_permit = speed_permit()?;
     let latency_url = parse_url("https://one.one.one.one/cdn-cgi/trace")?;
@@ -897,6 +974,7 @@ async fn speed(seconds: u64, token: &CancellationToken, id: &str) -> Result<Valu
             &latency_url,
             token,
             Instant::now() + Duration::from_millis(1200),
+            ipv6_only,
         )
         .await
         {
@@ -921,6 +999,7 @@ async fn speed(seconds: u64, token: &CancellationToken, id: &str) -> Result<Valu
                 &latency_url,
                 &worker_stop,
                 Instant::now() + Duration::from_millis(1500),
+                ipv6_only,
             )
             .await
             {
@@ -935,12 +1014,8 @@ async fn speed(seconds: u64, token: &CancellationToken, id: &str) -> Result<Valu
     let mut error = String::new();
     let mut transfer_start = None;
     let download = async {
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(3))
+        let client = speed_test::client_builder(ipv6_only)
             .timeout(Duration::from_secs(seconds))
-            .user_agent("NetWatch/4.4")
             .build()
             .map_err(|_| "Не удалось подготовить загрузку".to_string())?;
         let mut response = client
@@ -949,7 +1024,13 @@ async fn speed(seconds: u64, token: &CancellationToken, id: &str) -> Result<Valu
             ))
             .send()
             .await
-            .map_err(|_| "Контрольный сервер загрузки недоступен".to_string())?;
+            .map_err(|_| {
+                if ipv6_only {
+                    "Контрольный сервер загрузки недоступен по IPv6".to_string()
+                } else {
+                    "Контрольный сервер загрузки недоступен".to_string()
+                }
+            })?;
         if !response.status().is_success() {
             return Err(format!(
                 "Контрольный сервер вернул HTTP {}",
@@ -1100,10 +1181,70 @@ mod tests {
     #[tokio::test]
     async fn icmp_resolution_keeps_ipv6_scope() {
         let host = host("fe80::1%12").unwrap();
-        let socket = resolve(&host, 0, &CancellationToken::new(), Instant::now())
+        let socket = resolve(&host, 0, &CancellationToken::new(), Instant::now(), true)
             .await
             .unwrap()[0];
         assert_eq!(address_host(socket), host);
+    }
+
+    #[tokio::test]
+    async fn ipv6_only_defaults_to_v6_and_rejects_v4_before_running_tools() {
+        assert_eq!(control_target(&json!({})), "1.1.1.1");
+        assert_eq!(
+            control_target(&json!({"ipv6_only":true})),
+            "2606:4700:4700::1111"
+        );
+        for target in ["127.0.0.1", "::ffff:127.0.0.1"] {
+            for action in ["ping", "trace", "stability"] {
+                let request = json!({"action":action,"target":target,"ipv6_only":true,"count":1});
+                assert!(execute(&request).await.unwrap_err().contains("IPv6"));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn ipv6_only_site_and_schedule_never_follow_ipv4_redirects() {
+        let four = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let four_addr = four.local_addr().unwrap();
+        let six = tokio::net::TcpListener::bind("[::1]:0").await.unwrap();
+        let six_url = format!("http://{}/", six.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for dest in [
+                None,
+                Some(format!("http://{four_addr}/")),
+                Some(format!("http://[::ffff:127.0.0.1]:{}/", four_addr.port())),
+            ] {
+                let (mut stream, _) = six.accept().await.unwrap();
+                let mut bytes = [0; 4096];
+                let _ = stream.read(&mut bytes).await.unwrap();
+                let status = match dest {
+                    Some(url) => format!("302 Found\r\nLocation: {url}"),
+                    None => "200 OK".to_owned(),
+                };
+                stream
+                    .write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+        });
+        let scheduled = check_site(&six_url, 1500, true).await.unwrap();
+        assert_eq!(scheduled["Ok"], true);
+        assert_eq!(scheduled["Ip"], "::1");
+        let manual = execute(&json!({"action":"site","url":six_url,"ipv6_only":true}))
+            .await
+            .unwrap();
+        let scheduled = check_site(&six_url, 1500, true).await.unwrap();
+        for result in [&manual["Basic"], &scheduled] {
+            assert_eq!(result["Ok"], false);
+            assert_eq!(result["Stage"], "IPv6");
+            assert_eq!(result["Ip"], "");
+        }
+        server.await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), four.accept())
+                .await
+                .is_err()
+        );
     }
     #[test]
     fn trace_does_not_blame_unanswered_hop() {
@@ -1146,6 +1287,7 @@ mod tests {
             &format!("http://{address}/?token=SECRET"),
             1000,
             &CancellationToken::new(),
+            false,
         )
         .await
         .unwrap();
@@ -1173,7 +1315,7 @@ mod tests {
         });
         let start = Instant::now();
         assert_eq!(
-            site(&format!("http://{address}/"), 1000, &token)
+            site(&format!("http://{address}/"), 1000, &token, false)
                 .await
                 .unwrap_err(),
             CANCELLED
@@ -1204,6 +1346,7 @@ mod tests {
             &format!("http://{address}/"),
             1000,
             &CancellationToken::new(),
+            false,
         )
         .await
         .unwrap();

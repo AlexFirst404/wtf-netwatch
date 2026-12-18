@@ -8,6 +8,8 @@ namespace WtfNetWatch
     static class Collector
     {
         static volatile bool stopped;
+        static int refreshConfig;
+        public static void RefreshConfiguration() => Interlocked.Exchange(ref refreshConfig, 1);
         public static bool Stop
         {
             get => stopped;
@@ -40,7 +42,7 @@ namespace WtfNetWatch
                 while (!Stop)
                 {
                     NativeBridge.Poll();
-                    if ((DateTime.UtcNow - configAt).TotalSeconds >= 1)
+                    if (Interlocked.Exchange(ref refreshConfig, 0) != 0 || (DateTime.UtcNow - configAt).TotalSeconds >= 1)
                     {
                         try { NativeBridge.UpdateConfiguration(); }
                         catch (Exception ex) { Store.Raise("settings", "Настройки ядра не применены", ex.Message, 2); }
@@ -70,6 +72,8 @@ namespace WtfNetWatch
         internal static void Accept(string kind, JsonElement data)
         {
             if (Stop) return;
+            if (data.TryGetProperty("Ipv6Only", out var mode) && mode.GetBoolean() != App.Cfg2.Ipv6Only)
+                return;
             switch (kind)
             {
                 case "pulse":
@@ -77,9 +81,9 @@ namespace WtfNetWatch
                     pulse.Ts = pulse.Ts.ToLocalTime();
                     lock (Store.Lock)
                     {
-                        if (Store.Pulse.Count > 0)
+                        if (pulse.Ts < Store.ModeSince) return;
+                        if (Store.LatestPulse is { } previous)
                         {
-                            var previous = Store.Pulse[^1];
                             double seconds = (pulse.Ts - previous.Ts).TotalSeconds;
                             if (seconds >= 0 && seconds <= Cfg.PulseSeconds * 3 + 5)
                             {
@@ -104,6 +108,7 @@ namespace WtfNetWatch
                     break;
                 case "sample":
                     var sample = data.Deserialize<Sample>(NativeBridge.Json);
+                    if (sample.Verdict == "CORE_ERROR") sample.Ipv6Only = App.Cfg2.Ipv6Only;
                     sample.Ts = sample.Ts.ToLocalTime();
                     Store.RecordSample(sample);
                     Store.EnsureFiles();

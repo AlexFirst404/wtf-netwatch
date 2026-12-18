@@ -116,6 +116,7 @@ namespace WtfNetWatch.Ui
         {
             bool adapter = selectedAdapter.Length > 0;
             AdapterToolbar.IsVisible = page is 0 or 1;
+            OverviewIpv6Route.IsVisible = !adapter && page == 0 && App.Cfg2.Ipv6Only;
             OverviewStack.IsVisible = ChartScroll.IsVisible = !adapter;
             AdapterOverview.IsVisible = AdapterChartScroll.IsVisible = adapter;
         }
@@ -156,11 +157,14 @@ namespace WtfNetWatch.Ui
             AdapterDetails.IsVisible = AdapterDetails.Text.Length > 0;
             AdapterAddresses.IsVisible = AdapterGateways.IsVisible = AdapterTraffic.IsVisible = current != null;
             if (current == null) return;
-            AdapterAddresses.Text = "IP-адреса · " + (current.Addresses.Length == 0 ? "не назначены" : string.Join(", ", current.Addresses));
-            AdapterGateways.Text = "Шлюзы · " + (current.Gateways.Length == 0 ? "не указаны" : string.Join(", ", current.Gateways));
+            bool v6 = App.Cfg2.Ipv6Only;
+            var addresses = v6 ? current.Addresses.Where(NativeIpv6).ToArray() : current.Addresses;
+            var gateways = v6 ? current.Gateways.Where(NativeIpv6).ToArray() : current.Gateways;
+            AdapterAddresses.Text = (v6 ? "IPv6-адреса · " : "IP-адреса · ") + (addresses.Length == 0 ? "не назначены" : string.Join(", ", addresses));
+            AdapterGateways.Text = (v6 ? "Шлюзы IPv6 · " : "Шлюзы · ") + (gateways.Length == 0 ? "не указаны" : string.Join(", ", gateways));
             AdapterTraffic.Text = current.ReceivedBytes == null && current.SentBytes == null
                 ? "Счётчики трафика адаптера недоступны"
-                : "Трафик сейчас · ↓ " + AdapterRate(history.Latest.DownloadMbps) +
+                : (v6 ? "Весь трафик адаптера · ↓ " : "Трафик сейчас · ↓ ") + AdapterRate(history.Latest.DownloadMbps) +
                   "   ↑ " + AdapterRate(history.Latest.UploadMbps);
         }
 

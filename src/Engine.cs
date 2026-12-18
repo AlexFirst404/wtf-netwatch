@@ -20,6 +20,7 @@ namespace WtfNetWatch
     class Sample
     {
         public DateTime Ts;
+        public bool Ipv6Only;
         public int Sev;
         public string Verdict = "OK", Detail = "";
         public string Iface = "", IfaceType = "", LocalIp = "", GwIp = "", GwSrc = "";
@@ -152,7 +153,7 @@ namespace WtfNetWatch
                 CycleMs = sample.CycleMs is >= 0 && double.IsFinite(sample.CycleMs.Value) ? sample.CycleMs : null
             };
             foreach (var tick in pulse)
-                if (tick.Ts <= sample.Ts && tick.Ts >= sample.Ts.AddSeconds(-60))
+                if (tick.Ipv6Only == sample.Ipv6Only && tick.Ts <= sample.Ts && tick.Ts >= sample.Ts.AddSeconds(-60))
                 { snapshot.PulseSamples++; if (!tick.Up) snapshot.PulseFailed++; }
             if (sample.Evidence is { ValueKind: JsonValueKind.Array } evidence)
                 foreach (var fact in evidence.EnumerateArray().Take(8))
@@ -266,7 +267,7 @@ namespace WtfNetWatch
 
     class PulseTick
     {
-        public DateTime Ts; public bool Up; public double? Ms; public string Src = "";
+        public DateTime Ts; public bool Up, Ipv6Only; public double? Ms; public string Src = "";
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -282,6 +283,24 @@ namespace WtfNetWatch
         public static Incident Current;
         public static long IncidentRevision;
         public static DateTime StartedAt = DateTime.Now;
+        public static DateTime ModeSince { get; private set; }
+        public static Sample LatestSample => Rows.Count > 0 && Rows[^1].Ts >= ModeSince ? Rows[^1] : null;
+        public static PulseTick LatestPulse => Pulse.Count > 0 && Pulse[^1].Ts >= ModeSince ? Pulse[^1] : null;
+
+        // Keep the session timeline, but never let an old address or outage
+        // stand in for the first observation of a different network family.
+        public static void BeginNetworkMode(DateTime at)
+        {
+            lock (Lock)
+            {
+                CloseIncident(at, "gap");
+                ModeSince = at;
+                LastEgress = "";
+                DownSince = null;
+                LastSpeed = null;
+                Sites.Clear();
+            }
+        }
         public static string LastEgress = "";
         public static int PulseTicks, PulseDownTicks, PulseOutages;
         public static double ObservedSeconds, PulseDownSeconds;
@@ -331,7 +350,7 @@ namespace WtfNetWatch
         public static double? RecentLossPct(int seconds = 60)
         {
             DateTime cutoff = DateTime.Now.AddSeconds(-seconds);
-            var recent = Pulse.Where(p => p.Ts >= cutoff).ToArray();
+            var recent = Pulse.Where(p => p.Ts >= cutoff && p.Ts >= ModeSince).ToArray();
             if (recent.Length < 2) return null;
             return Math.Round(100.0 * recent.Count(p => !p.Up) / recent.Length, 1);
         }
@@ -342,7 +361,7 @@ namespace WtfNetWatch
             var v = new List<double>();
             DateTime cutoff = DateTime.Now.AddSeconds(-60);
             for (int i = Math.Max(0, Pulse.Count - 60); i < Pulse.Count; i++)
-                if (Pulse[i].Ts >= cutoff)
+                if (Pulse[i].Ts >= cutoff && Pulse[i].Ts >= ModeSince)
                 if (Pulse[i].Up && Pulse[i].Ms.HasValue) v.Add(Pulse[i].Ms.Value);
             if (v.Count < 4) return null;
             double avg = v.Average();
@@ -478,7 +497,8 @@ namespace WtfNetWatch
         {
             lock (Lock)
             {
-                var previous = Rows.Count > 0 ? Rows[^1] : null;
+                if (sample.Ts < ModeSince) return;
+                var previous = LatestSample;
                 // A delayed event still reaches CSV, but must not move an active
                 // incident backwards or invent a recovery before its onset.
                 if (previous != null && sample.Ts < previous.Ts) return;

@@ -258,7 +258,12 @@ namespace WtfNetWatch.Ui
             if (speed.HasValue)
                 metric["speed"].Update(Number(speed) + " Мбит/с", "Последний тест");
             if (last == null)
+            {
+                foreach (string key in new[] { "router", "tcp", "https", "dns", "ip", "vpn", "link", "icmp", "proxy" })
+                    metric[key].Update("—");
+                metric["mtu"].Button.IsVisible = false;
                 return;
+            }
 
             metric["router"].Update(Check(last.GwAlive), Known(last.GwIp),
                 last.GwAlive == true ? Palette.Ok : Palette.Muted);
@@ -267,8 +272,10 @@ namespace WtfNetWatch.Ui
             metric["https"].Update(last.HttpsProbed > 0 ? last.HttpsOkN + "/" + last.HttpsProbed : "—",
                 "Запрос " + Ms(last.HttpMs), last.HttpsProbed == 0 ? Palette.Muted :
                 last.HttpsOkN == last.HttpsProbed ? Palette.Ok : last.HttpsOkN > 0 ? Palette.Warn : Palette.Bad);
+            string dns = string.IsNullOrEmpty(last.DnsSysIp) ? "—" : last.DnsSysOk ? "+" : "−";
+            string gateway = string.IsNullOrEmpty(last.GwIp) ? "—" : last.DnsGwOk ? "+" : "−";
             metric["dns"].Update(last.ResolverOk ? "Имена находятся" : "Нет ответа для имени",
-                $"Система {(last.DnsSysOk ? "+" : "−")} · роутер {(last.DnsGwOk ? "+" : "−")} · внешний {(last.DnsPubOk ? "+" : "−")}",
+                $"DNS {dns} · роутер {gateway} · внешний {(last.DnsPubOk ? "+" : "−")}",
                 last.ResolverOk ? Palette.Ok : Palette.Warn);
             metric["ip"].Update(Known(last.EgressIp), last.Colo);
             metric["vpn"].Update(last.VpnTunnel ? "Через туннель" : last.VpnActive ? "VPN обнаружен" : "Не обнаружен",
@@ -279,8 +286,9 @@ namespace WtfNetWatch.Ui
             metric["icmp"].Update(last.IcmpTrusted ? "Учитывается" : "Не учитывается",
                 last.IcmpTrusted ? "Отклик " + Ms(last.InetRtt) : "Оцениваем связь по TCP и HTTPS",
                 last.IcmpTrusted ? Palette.Ok : Palette.Muted);
-            metric["proxy"].Update(last.ProxyEnabled ? "Настроен" : "Не обнаружен", last.ProxySource,
-                last.ProxyEnabled ? Palette.Accent : Palette.Muted);
+            metric["proxy"].Update(last.Ipv6Only ? "Прямые проверки" : last.ProxyEnabled ? "Настроен" : "Не обнаружен",
+                last.Ipv6Only ? "Только IPv6" : last.ProxySource,
+                !last.Ipv6Only && last.ProxyEnabled ? Palette.Accent : Palette.Muted);
             metric["mtu"].Button.IsVisible = last.Mtu > 0;
             if (last.Mtu > 0)
                 metric["mtu"].Update(last.Mtu + " байт", "Измеренный MTU", last.Mtu < 1400 ? Palette.Warn : Palette.Text);
@@ -568,9 +576,9 @@ namespace WtfNetWatch.Ui
             (string Label, string Value)[] recentIncidents;
             lock (Store.Lock)
             {
-                sample = Store.Rows.LastOrDefault();
+                sample = Store.LatestSample;
                 started = Store.StartedAt;
-                pulse = Store.Pulse.LastOrDefault();
+                pulse = Store.LatestPulse;
                 pulseCount = Store.PulseTicks;
                 failed = Store.PulseDownTicks;
                 outages = Store.PulseOutages;
@@ -594,9 +602,10 @@ namespace WtfNetWatch.Ui
                 jitter = Store.PulseJitter();
                 loss = Store.RecentLossPct();
                 DateTime cutoff = DateTime.Now.AddSeconds(-60);
+                if (cutoff < Store.ModeSince) cutoff = Store.ModeSince;
                 recentCount = Store.Pulse.Count(item => item.Ts >= cutoff);
                 recentFailed = Store.Pulse.Count(item => item.Ts >= cutoff && !item.Up);
-                speed = Store.Speed.Count == 0 ? null : Store.Speed[^1];
+                speed = Store.Speed.Count == 0 || !Store.LastSpeed.HasValue ? null : Store.Speed[^1];
             }
 
             switch (id)
@@ -755,6 +764,7 @@ namespace WtfNetWatch.Ui
                     ProbeRows(rows, sample, "Icmp", "ICMP");
                     break;
                 case "proxy":
+                    if (sample.Ipv6Only) DetailNote(rows, "В режиме «Только IPv6» проверяется прямой маршрут. Явный прокси не используется.");
                     DetailRow(rows, "Настройка прокси", sample.ProxyEnabled ? "Обнаружена" : "Не обнаружена");
                     if (sample.ProxyEnabled)
                         DetailRow(rows, "Источник", sample.ProxySource);

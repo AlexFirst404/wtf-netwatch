@@ -133,9 +133,9 @@ namespace WtfNetWatch
         {
             var nodes = new List<PathNode>();
             Sample sample;
-            lock (Store.Lock) sample = Store.Rows.LastOrDefault();
+            lock (Store.Lock) sample = Store.LatestSample;
             if (sample == null) return nodes;
-            nodes.Add(new PathNode { Hop = 0, Ip = sample.LocalIp, Role = "этот компьютер",
+            nodes.Add(new PathNode { Hop = 0, Ip = sample.Ipv6Only && sample.LocalIp == "" ? "Нет адреса маршрута IPv6" : sample.LocalIp, Role = "этот компьютер",
                 Note = sample.Iface + " · " + sample.IfaceType, Responds = sample.PhysUp });
             if (sample.GwIp != "") nodes.Add(new PathNode { Hop = 1, Ip = sample.GwIp,
                 Role = "локальный шлюз", Rtt = sample.GwRtt, Responds = sample.GwAlive ?? false,
@@ -145,7 +145,7 @@ namespace WtfNetWatch
             if (sample.DnsSysIp != "") nodes.Add(new PathNode { Hop = 3, Ip = sample.DnsSysIp,
                 Role = "DNS", Responds = sample.ResolverOk,
                 Note = sample.ResolverOk ? "Контрольное имя разрешено" : "Контрольное имя не разрешено; подробности в журнале" });
-            if (sample.ProxyEnabled) nodes.Add(new PathNode { Hop = 4, Ip = sample.Proxy,
+            if (sample.ProxyEnabled && !sample.Ipv6Only) nodes.Add(new PathNode { Hop = 4, Ip = sample.Proxy,
                 Role = "настройка прокси", Note = sample.ProxySource + "; пробы прямого пути оцениваются отдельно" });
             if (sample.EgressIp != "") nodes.Add(new PathNode { Hop = 5, Ip = sample.EgressIp,
                 Role = "внешний адрес", Note = "Адрес, наблюдаемый контрольным сервером" });

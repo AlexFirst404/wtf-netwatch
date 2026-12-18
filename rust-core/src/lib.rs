@@ -68,7 +68,8 @@ fn dispatch(request: &Value) -> Result<Value, String> {
             Ok(Value::Array(events))
         }
         "cancel" => diagnostic_tools::cancel(request.get("id").and_then(Value::as_str)),
-        "context" => serde_json::to_value(network::snapshot()).map_err(|e| e.to_string()),
+        "context" => serde_json::to_value(network::snapshot_for(request["ipv6_only"] == true))
+            .map_err(|e| e.to_string()),
         _ => runtime().block_on(diagnostic_tools::execute(request)),
     }
 }

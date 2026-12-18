@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    net::{IpAddr, SocketAddr, SocketAddrV6, ToSocketAddrs},
+    net::{IpAddr, Ipv6Addr, SocketAddr, SocketAddrV6, ToSocketAddrs},
     process::{Output, Stdio},
     sync::{
         atomic::{AtomicU16, Ordering},
@@ -30,8 +30,21 @@ pub struct ProbeResult {
     #[serde(skip)]
     pub body: String,
 }
-async fn bounded_addresses(host: String, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+pub(crate) fn is_native_ipv6(ip: IpAddr) -> bool {
+    matches!(ip, IpAddr::V6(v6) if !v6.is_unspecified() && !v6.is_multicast() && v6.to_ipv4_mapped().is_none())
+}
+
+async fn bounded_addresses(
+    host: String,
+    port: u16,
+    ipv6_only: bool,
+) -> std::io::Result<Vec<SocketAddr>> {
     if let Ok(ip) = host.parse::<IpAddr>() {
+        if ipv6_only && !is_native_ipv6(ip) {
+            return Err(std::io::Error::other(
+                "Для режима «Только IPv6» нужен IPv6-адрес",
+            ));
+        }
         return Ok(vec![SocketAddr::new(ip, port)]);
     }
     static SLOTS: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
@@ -43,23 +56,50 @@ async fn bounded_addresses(host: String, port: u16) -> std::io::Result<Vec<Socke
         .map_err(std::io::Error::other)?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        (host.as_str(), port)
-            .to_socket_addrs()
-            .map(|list| list.collect())
+        let addresses: Vec<_> = (host.as_str(), port)
+            .to_socket_addrs()?
+            .filter(|addr| !ipv6_only || is_native_ipv6(addr.ip()))
+            .collect();
+        if ipv6_only && addresses.is_empty() {
+            return Err(std::io::Error::other(
+                "Системный DNS не вернул подходящий IPv6-адрес (AAAA)",
+            ));
+        }
+        Ok(addresses)
     })
     .await
     .map_err(std::io::Error::other)?
 }
 #[derive(Debug)]
-struct BoundedDns;
+struct BoundedDns {
+    ipv6_only: bool,
+}
 impl reqwest::dns::Resolve for BoundedDns {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_owned();
+        let ipv6_only = self.ipv6_only;
         Box::pin(async move {
-            let values = bounded_addresses(host, 0).await?;
+            let values = bounded_addresses(host, 0, ipv6_only).await?;
             Ok(Box::new(values.into_iter()) as reqwest::dns::Addrs)
         })
     }
+}
+// Literal IP addresses bypass reqwest's resolver. Validate them both at the
+// initial request and on redirects, before the connector creates a socket.
+pub(crate) fn check_ipv6_url(url: &url::Url) -> Result<(), String> {
+    match url.host() {
+        Some(url::Host::Domain(_)) => Ok(()),
+        Some(url::Host::Ipv6(ip)) if is_native_ipv6(ip.into()) => Ok(()),
+        _ => Err("В режиме «Только IPv6» укажите IPv6-адрес или имя узла с записью AAAA".into()),
+    }
+}
+
+pub(crate) fn ipv6_http_builder(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder
+        .no_proxy()
+        .local_address(IpAddr::V6(Ipv6Addr::UNSPECIFIED))
+        .dns_resolver(Arc::new(BoundedDns { ipv6_only: true }))
+        .redirect(reqwest::redirect::Policy::none())
 }
 pub fn validate_url(raw: &str) -> Result<String, String> {
     let raw = raw.trim();
@@ -115,37 +155,65 @@ pub fn redact_url(text: &str) -> String {
     }
     text.into()
 }
-fn client(proxy: Option<&str>, follow: bool) -> Result<reqwest::Client, String> {
-    fn make(proxy: Option<&str>, follow: bool) -> Result<reqwest::Client, String> {
+fn redirect_policy(follow: bool, ipv6_only: bool) -> reqwest::redirect::Policy {
+    use reqwest::redirect::Policy;
+    if !follow {
+        return Policy::none();
+    }
+    let limited = Policy::limited(4);
+    if !ipv6_only {
+        return limited;
+    }
+    Policy::custom(move |attempt| {
+        if let Err(reason) = check_ipv6_url(attempt.url()) {
+            return attempt.error(reason);
+        }
+        limited.redirect(attempt)
+    })
+}
+
+fn client(proxy: Option<&str>, follow: bool, ipv6_only: bool) -> Result<reqwest::Client, String> {
+    fn make(proxy: Option<&str>, follow: bool, ipv6_only: bool) -> Result<reqwest::Client, String> {
         let mut b = reqwest::Client::builder()
             .no_proxy()
-            .dns_resolver(Arc::new(BoundedDns))
             .https_only(true)
             .http1_only()
             .pool_max_idle_per_host(0)
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(7))
-            .user_agent(concat!("WTF-NetWatch/", env!("CARGO_PKG_VERSION")))
-            .redirect(if follow {
-                reqwest::redirect::Policy::limited(4)
-            } else {
-                reqwest::redirect::Policy::none()
-            });
+            .user_agent(concat!("WTF-NetWatch/", env!("CARGO_PKG_VERSION")));
+        b = if ipv6_only {
+            ipv6_http_builder(b)
+        } else {
+            b.dns_resolver(Arc::new(BoundedDns { ipv6_only: false }))
+        };
         if let Some(p) = proxy {
             b = b.proxy(reqwest::Proxy::all(p).map_err(|_| "Некорректный прокси")?);
         }
-        b.build().map_err(|e| e.to_string())
+        b.redirect(redirect_policy(follow, ipv6_only))
+            .build()
+            .map_err(|e| e.to_string())
     }
     static DIRECT: OnceLock<reqwest::Client> = OnceLock::new();
     static FOLLOW: OnceLock<reqwest::Client> = OnceLock::new();
+    static DIRECT_V6: OnceLock<reqwest::Client> = OnceLock::new();
+    static FOLLOW_V6: OnceLock<reqwest::Client> = OnceLock::new();
     if proxy.is_some() {
-        return make(proxy, follow);
+        if ipv6_only {
+            return Err("В режиме «Только IPv6» проверка через прокси отключена".into());
+        }
+        return make(proxy, follow, false);
     }
-    let slot = if follow { &FOLLOW } else { &DIRECT };
+    let slot = match (ipv6_only, follow) {
+        (false, false) => &DIRECT,
+        (false, true) => &FOLLOW,
+        (true, false) => &DIRECT_V6,
+        (true, true) => &FOLLOW_V6,
+    };
     if let Some(c) = slot.get() {
         return Ok(c.clone());
     }
-    let c = make(None, follow)?;
+    let c = make(None, follow, ipv6_only)?;
     let _ = slot.set(c.clone());
     Ok(c)
 }
@@ -154,6 +222,7 @@ pub async fn https(
     timeout_ms: u64,
     proxy: Option<&str>,
     follow_redirects: bool,
+    ipv6_only: bool,
 ) -> ProbeResult {
     let start = Instant::now();
     let mut p = ProbeResult {
@@ -167,7 +236,10 @@ pub async fn https(
         ..Default::default()
     };
     let result = async {
-        let c = client(proxy, follow_redirects)?;
+        if ipv6_only {
+            check_ipv6_url(&url::Url::parse(url).map_err(|_| "Некорректный адрес")?)?;
+        }
+        let c = client(proxy, follow_redirects, ipv6_only)?;
         let mut response = c
             .get(url)
             .timeout(Duration::from_millis(timeout_ms))
@@ -287,16 +359,21 @@ pub async fn tcp(host: &str, port: u16, timeout_ms: u64) -> ProbeResult {
     p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
     p
 }
-pub async fn resolve(host: &str, timeout_ms: u64) -> ProbeResult {
+pub async fn resolve(host: &str, timeout_ms: u64, ipv6_only: bool) -> ProbeResult {
     let start = Instant::now();
     let mut p = ProbeResult {
         target: host.into(),
-        method: "SYSTEM_DNS".into(),
+        method: if ipv6_only {
+            "SYSTEM_DNS_AAAA"
+        } else {
+            "SYSTEM_DNS"
+        }
+        .into(),
         ..Default::default()
     };
     match timeout(
         Duration::from_millis(timeout_ms),
-        bounded_addresses(host.to_owned(), 443),
+        bounded_addresses(host.to_owned(), 443, ipv6_only),
     )
     .await
     {
@@ -325,22 +402,33 @@ pub async fn resolve(host: &str, timeout_ms: u64) -> ProbeResult {
     p.elapsed_ms = start.elapsed().as_secs_f64() * 1000.;
     p
 }
-pub async fn dns(server: &str, host: &str, timeout_ms: u64) -> ProbeResult {
+pub async fn dns(server: &str, host: &str, timeout_ms: u64, ipv6_only: bool) -> ProbeResult {
     let start = Instant::now();
     let mut p = ProbeResult {
-        target: format!("{server}:53/{host}"),
-        method: "UDP_DNS".into(),
+        target: if server.contains(':') {
+            format!("[{server}]:53/{host}")
+        } else {
+            format!("{server}:53/{host}")
+        },
+        method: if ipv6_only { "UDP_DNS_AAAA" } else { "UDP_DNS" }.into(),
         ..Default::default()
     };
     if server.is_empty() {
         p.category = "not_configured".into();
+        if ipv6_only {
+            p.target = host.into();
+            p.error = "Нет IPv6-адреса для прямой проверки DNS".into();
+        }
         return p;
     }
     let work = async {
         static ID: AtomicU16 = AtomicU16::new(0x4150);
         let id = ID.fetch_add(1, Ordering::Relaxed);
-        let packet = dns_packet(id, host)?;
+        let packet = dns_packet(id, host, ipv6_only)?;
         let dest = dns_socket(server)?;
+        if ipv6_only && !is_native_ipv6(dest.ip()) {
+            return Err("Прямая проверка DNS требует IPv6-адреса сервера".into());
+        }
         let socket = UdpSocket::bind(if dest.is_ipv6() {
             "[::]:0"
         } else {
@@ -357,7 +445,12 @@ pub async fn dns(server: &str, host: &str, timeout_ms: u64) -> ProbeResult {
             .map_err(|e| e.to_string())?;
         response.truncate(n);
         if response.len() >= 4 && response[2] & 2 != 0 {
-            p.method = "DNS_TCP_FALLBACK".into();
+            p.method = if ipv6_only {
+                "DNS_TCP_FALLBACK_AAAA"
+            } else {
+                "DNS_TCP_FALLBACK"
+            }
+            .into();
             let mut stream = TcpStream::connect(dest).await.map_err(|e| e.to_string())?;
             stream
                 .write_all(&(packet.len() as u16).to_be_bytes())
@@ -371,7 +464,7 @@ pub async fn dns(server: &str, host: &str, timeout_ms: u64) -> ProbeResult {
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        p.addresses = parse_dns(&response, id)?;
+        p.addresses = parse_dns(&response, id, ipv6_only)?;
         p.ok = !p.addresses.is_empty();
         p.ms = Some(start.elapsed().as_secs_f64() * 1000.);
         Ok::<(), String>(())
@@ -404,7 +497,7 @@ fn dns_socket(server: &str) -> Result<SocketAddr, String> {
         ))
     }
 }
-fn dns_packet(id: u16, host: &str) -> Result<Vec<u8>, String> {
+fn dns_packet(id: u16, host: &str, ipv6_only: bool) -> Result<Vec<u8>, String> {
     let mut p = vec![(id >> 8) as u8, id as u8, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
     for label in host.trim_end_matches('.').split('.') {
         if label.is_empty() || label.len() > 63 || !label.is_ascii() {
@@ -413,7 +506,8 @@ fn dns_packet(id: u16, host: &str) -> Result<Vec<u8>, String> {
         p.push(label.len() as u8);
         p.extend_from_slice(label.as_bytes());
     }
-    p.extend_from_slice(&[0, 0, 1, 0, 1]);
+    let qtype = if ipv6_only { 28 } else { 1 };
+    p.extend_from_slice(&[0, 0, qtype, 0, 1]);
     Ok(p)
 }
 fn skip_name(bytes: &[u8], pos: &mut usize) -> Result<(), String> {
@@ -440,7 +534,7 @@ fn skip_name(bytes: &[u8], pos: &mut usize) -> Result<(), String> {
     }
     Err("Некорректное DNS-имя в ответе".into())
 }
-fn parse_dns(bytes: &[u8], id: u16) -> Result<Vec<String>, String> {
+fn parse_dns(bytes: &[u8], id: u16, ipv6_only: bool) -> Result<Vec<String>, String> {
     if bytes.len() < 12 || u16::from_be_bytes([bytes[0], bytes[1]]) != id || bytes[2] & 0x80 == 0 {
         return Err("Несоответствующий DNS-ответ".into());
     }
@@ -476,13 +570,18 @@ fn parse_dns(bytes: &[u8], id: u16) -> Result<Vec<String>, String> {
         pos += 10;
         let data = bytes.get(pos..pos + n).ok_or("Обрезанная DNS-запись")?;
         pos += n;
-        if class == 1 && kind == 1 && n == 4 {
+        if class == 1 && kind == 1 && n == 4 && !ipv6_only {
             ips.push(std::net::Ipv4Addr::new(data[0], data[1], data[2], data[3]).to_string());
         } else if class == 1 && kind == 28 && n == 16 {
-            ips.push(std::net::Ipv6Addr::from(<[u8; 16]>::try_from(data).unwrap()).to_string());
+            let ip = Ipv6Addr::from(<[u8; 16]>::try_from(data).unwrap());
+            if !ipv6_only || is_native_ipv6(ip.into()) {
+                ips.push(ip.to_string());
+            }
         }
     }
-    if ips.is_empty() {
+    if ips.is_empty() && ipv6_only {
+        Err("DNS не вернул подходящий IPv6-адрес (AAAA)".into())
+    } else if ips.is_empty() {
         Err("DNS ответил без A/AAAA записей".into())
     } else {
         Ok(ips)
@@ -706,15 +805,98 @@ mod tests {
     }
     #[test]
     fn malformed_dns_rejected() {
-        assert!(parse_dns(&[0; 11], 1).is_err());
+        assert!(parse_dns(&[0; 11], 1, false).is_err());
         let mut empty = vec![0, 1, 0x81, 0x80, 0, 0, 0, 0, 0, 0, 0, 0];
-        assert!(parse_dns(&empty, 1).is_err());
+        assert!(parse_dns(&empty, 1, false).is_err());
         empty[3] = 0x83;
-        assert!(parse_dns(&empty, 1).unwrap_err().contains("NXDOMAIN"));
+        assert!(parse_dns(&empty, 1, false)
+            .unwrap_err()
+            .contains("NXDOMAIN"));
     }
     #[test]
     fn link_local_dns_keeps_scope() {
         let address = dns_socket("fe80::1%12").unwrap();
         assert!(matches!(address,SocketAddr::V6(ip)if ip.scope_id()==12));
+    }
+
+    #[test]
+    fn ipv6_dns_requests_aaaa_and_ignores_a_and_mapped_answers() {
+        let auto = dns_packet(11, "example.test", false).unwrap();
+        let mut reply = dns_packet(11, "example.test", true).unwrap();
+        assert!(auto.ends_with(&[0, 1, 0, 1]));
+        assert!(reply.ends_with(&[0, 28, 0, 1]));
+        reply[2] |= 0x80;
+        reply[7] = 2;
+        reply.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+        let aaaa = [0xc0, 12, 0, 28, 0, 1, 0, 0, 0, 60, 0, 16];
+        reply.extend_from_slice(&aaaa);
+        reply.extend_from_slice(&"::ffff:192.0.2.1".parse::<Ipv6Addr>().unwrap().octets());
+        assert!(parse_dns(&reply, 11, true).unwrap_err().contains("AAAA"));
+        assert!(parse_dns(&reply, 11, false)
+            .unwrap()
+            .contains(&"192.0.2.1".to_owned()));
+        reply[7] = 3;
+        reply.extend_from_slice(&aaaa);
+        reply.extend_from_slice(&"2001:db8::1".parse::<Ipv6Addr>().unwrap().octets());
+        assert_eq!(parse_dns(&reply, 11, true).unwrap(), ["2001:db8::1"]);
+    }
+
+    #[tokio::test]
+    async fn ipv6_only_filters_the_resolver_and_direct_dns_servers() {
+        for server in ["127.0.0.1", "::ffff:127.0.0.1"] {
+            assert!(!resolve(server, 500, true).await.ok);
+            assert!(resolve(server, 500, false).await.ok);
+            let blocked = dns(server, "example.test", 500, true).await;
+            assert!(!blocked.ok && blocked.error.contains("IPv6"));
+        }
+        assert_eq!(resolve("::1", 500, true).await.addresses, ["::1"]);
+        assert_eq!(
+            dns("", "example.test", 500, true).await.category,
+            "not_configured"
+        );
+    }
+
+    #[tokio::test]
+    async fn ipv6_only_blocks_numeric_ipv4_and_proxies_before_connecting() {
+        let v4 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = v4.local_addr().unwrap().port();
+        for host in ["127.0.0.1", "[::ffff:127.0.0.1]", "0x7f000001"] {
+            let url = format!("https://{host}:{port}/");
+            let blocked = https(&url, 500, None, true, true).await;
+            assert!(!blocked.ok && blocked.error.contains("IPv6"));
+        }
+        let proxy = format!("http://127.0.0.1:{port}");
+        let blocked = https("https://[::1]/", 500, Some(&proxy), false, true).await;
+        assert!(!blocked.ok && blocked.error.contains("прокси"));
+        assert!(timeout(Duration::from_millis(50), v4.accept())
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn ipv6_only_cannot_follow_a_redirect_to_ipv4() {
+        let v4 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let v6 = tokio::net::TcpListener::bind("[::1]:0").await.unwrap();
+        let target = format!("http://{}/", v6.local_addr().unwrap());
+        let redirect = format!(
+            "HTTP/1.1 302 Found\r\nLocation: http://{}/\r\nContent-Length: 0\r\n\r\n",
+            v4.local_addr().unwrap()
+        );
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = v6.accept().await.unwrap();
+            let mut buffer = [0; 1024];
+            assert!(stream.read(&mut buffer).await.unwrap() > 0);
+            stream.write_all(redirect.as_bytes()).await.unwrap();
+        });
+        let client = ipv6_http_builder(reqwest::Client::builder())
+            .redirect(redirect_policy(true, true))
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        assert!(client.get(target).send().await.unwrap_err().is_redirect());
+        server.await.unwrap();
+        assert!(timeout(Duration::from_millis(50), v4.accept())
+            .await
+            .is_err());
     }
 }

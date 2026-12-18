@@ -31,6 +31,7 @@ const METHOD: &str = "HTTPS / HTTP/1.1 · до 4 параллельных сое
 
 #[derive(Clone)]
 struct Options {
+    ipv6_only: bool,
     duration: Duration,
     download_limit: u64,
     upload_limit: u64,
@@ -46,6 +47,7 @@ struct Options {
 impl Options {
     fn public(seconds: u64) -> Self {
         Self {
+            ipv6_only: false,
             duration: Duration::from_secs(seconds),
             download_limit: 256 * MIB,
             upload_limit: 128 * MIB,
@@ -61,14 +63,17 @@ impl Options {
     }
 
     fn from_request(request: &Value) -> Self {
-        if request["extended"] == true {
-            return Self {
+        let mut options = if request["extended"] == true {
+            Self {
                 download_limit: 1536 * MIB,
                 upload_limit: 768 * MIB,
                 ..Self::public(45)
-            };
-        }
-        Self::public(super::number(request, "seconds", 12, 3, 20))
+            }
+        } else {
+            Self::public(super::number(request, "seconds", 12, 3, 20))
+        };
+        options.ipv6_only = request["ipv6_only"] == true;
+        options
     }
 }
 
@@ -205,14 +210,23 @@ impl AsyncRead for UploadBody {
     }
 }
 
-fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+pub(super) fn client_builder(ipv6_only: bool) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
         .no_proxy()
-        .http1_only()
         .redirect(reqwest::redirect::Policy::none())
-        .pool_max_idle_per_host(MAX_CONNECTIONS)
         .connect_timeout(Duration::from_secs(3))
-        .user_agent(concat!("NetWatch/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("NetWatch/", env!("CARGO_PKG_VERSION")));
+    if ipv6_only {
+        crate::probes::ipv6_http_builder(builder)
+    } else {
+        builder
+    }
+}
+
+fn client(ipv6_only: bool) -> Result<reqwest::Client, String> {
+    client_builder(ipv6_only)
+        .http1_only()
+        .pool_max_idle_per_host(MAX_CONNECTIONS)
         .build()
         .map_err(|_| "Не удалось подготовить HTTP-клиент замера".into())
 }
@@ -585,8 +599,12 @@ pub(super) async fn full(
 
 async fn run(options: Options, token: &CancellationToken, id: &str) -> Result<Value, String> {
     let start = Instant::now();
-    let client = client()?;
-    let latency_client = self::client()?;
+    if options.ipv6_only {
+        crate::probes::check_ipv6_url(&options.download)?;
+        crate::probes::check_ipv6_url(&options.upload)?;
+    }
+    let client = client(options.ipv6_only)?;
+    let latency_client = self::client(options.ipv6_only)?;
     let mut idle = Vec::new();
     let mut initial_error = String::new();
     let mut initial_status = "not_started";
@@ -605,7 +623,11 @@ async fn run(options: Options, token: &CancellationToken, id: &str) -> Result<Va
     )
     .await
     {
-        initial_error = error.message;
+        initial_error = if options.ipv6_only {
+            format!("IPv6 · {}", error.message)
+        } else {
+            error.message
+        };
         initial_status = error.status;
         stop_service = true;
     }
@@ -721,7 +743,7 @@ async fn run(options: Options, token: &CancellationToken, id: &str) -> Result<Va
         "Complete":complete,"Partial":!complete,"Cancelled":cancelled,"LatencyComplete":latency_complete,
         "DownloadComplete":down.complete,"UploadComplete":up.complete,
         "Status":status,"DownloadStatus":down.status,"UploadStatus":up.status,"Error":error,"DownloadError":down.error,"UploadError":up.error,
-        "Server":SERVER,"Method":METHOD,"TrafficLimitBytes":options.download_limit+options.upload_limit,
+        "Server":SERVER,"Method":if options.ipv6_only {format!("IPv6 · {METHOD}")} else {METHOD.to_owned()},"TrafficLimitBytes":options.download_limit+options.upload_limit,
         "DownloadLimitBytes":options.download_limit,"UploadLimitBytes":options.upload_limit,"DownloadConnections":down.connections,"UploadConnections":up.connections,
         "Verdict":verdict,"Details":details
     }))

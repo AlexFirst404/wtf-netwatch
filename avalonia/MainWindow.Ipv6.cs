@@ -20,6 +20,62 @@ namespace WtfNetWatch.Ui
 
         Ipv6Choice[] ipv6Choices = Array.Empty<Ipv6Choice>();
 
+        void ShowIpMode(bool ipv6Only)
+        {
+            OverviewIpv6Only.IsChecked = SwIpv6Only.IsChecked = ipv6Only;
+            ChecksHeading.Text = ipv6Only ? "Проверка по адресу · только IPv6" : "Проверка по адресу";
+        }
+
+        void OnOverviewIpv6Only(object sender, RoutedEventArgs e)
+        {
+            var next = App.Cfg2.Copy();
+            next.Ipv6Only = OverviewIpv6Only.IsChecked == true;
+            if (!next.TrySave())
+            {
+                OverviewIpv6Only.IsChecked = App.Cfg2.Ipv6Only;
+                Toast.Show("Режим не изменён", "Не удалось записать файл настроек.", 2);
+                return;
+            }
+            ApplyNetworkSettings(next);
+            Refresh();
+            if (page == 1) RefreshCharts();
+        }
+
+        void ApplyNetworkSettings(Settings next)
+        {
+            bool changed = App.Cfg2.Ipv6Only != next.Ipv6Only;
+            lock (Store.Lock)
+            {
+                App.Cfg2 = next;
+                if (changed) Store.BeginNetworkMode(DateTime.Now);
+            }
+            if (!changed) return;
+            ShowIpMode(next.Ipv6Only);
+            CancelCheck();
+            SetToolResult(null);
+            ClearModeResults();
+            RefreshCheckTarget();
+            RefreshNodes();
+            RefreshSites();
+            Collector.RefreshConfiguration();
+        }
+
+        void ClearModeResults()
+        {
+            ToolActivity.IsVisible = SiteActivity.IsVisible = CheckAddressError.IsVisible = false;
+            SpeedResult.IsVisible = SpeedVerdict.IsVisible = SpeedActions.IsVisible = false;
+            StabVerdict.IsVisible = StabAdvice.IsVisible = StabChart.IsVisible = false;
+            StabStats.Children.Clear();
+            checkedStability = null;
+            checkedSpeed = null;
+        }
+
+        static bool NativeIpv6(string value) => TryNativeIpv6(value, out _);
+
+        static bool TryNativeIpv6(string value, out IPAddress address) =>
+            IPAddress.TryParse(value, out address) && address.AddressFamily == AddressFamily.InterNetworkV6
+            && !address.IsIPv4MappedToIPv6 && !address.IsIPv6Multicast && !address.Equals(IPAddress.IPv6Any);
+
         static bool TryIpv6Target(string value, out string target)
         {
             target = null;
@@ -48,8 +104,7 @@ namespace WtfNetWatch.Ui
                 if (adapter == null) continue;
                 foreach (string address in adapter.Addresses)
                 {
-                    if (!IPAddress.TryParse(address, out var ip) || ip.AddressFamily != AddressFamily.InterNetworkV6
-                        || ip.IsIPv4MappedToIPv6 || ip.IsIPv6Multicast || ip.Equals(IPAddress.IPv6Any)) continue;
+                    if (!TryNativeIpv6(address, out var ip)) continue;
                     bool batch = adapter.Status == OperationalStatus.Up && adapter.Type != NetworkInterfaceType.Loopback
                         && !ip.IsIPv6LinkLocal && !IPAddress.IsLoopback(ip);
                     available.Add(new Ipv6Choice(address, address + " · " + adapter.Name, batch));

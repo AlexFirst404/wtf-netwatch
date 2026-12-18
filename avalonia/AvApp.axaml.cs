@@ -162,17 +162,22 @@ namespace WtfNetWatch.Ui
                 DateTime pulseAt = DateTime.Now;
                 lock (Store.Lock)
                 {
-                    if (Store.Rows.Count > 0)
+                    if (lastMode != App.Cfg2.Ipv6Only)
                     {
-                        var last = Store.Rows[^1];
+                        lastMode = App.Cfg2.Ipv6Only;
+                        lastUp = true;
+                        lastOutageStart = null;
+                        lastVerdict = null;
+                    }
+                    if (Store.LatestSample is { } last)
+                    {
                         sev = last.Sev;
                         verdict = last.Verdict;
                         text = string.IsNullOrWhiteSpace(last.VerdictText) ? Verdicts.Text(last.Verdict) : last.VerdictText;
                     }
-                    if (Store.Pulse.Count > 0)
+                    if (Store.LatestPulse is { } latest)
                     {
                         hasPulse = true;
-                        var latest = Store.Pulse[^1];
                         up = latest.Up;
                         pulseAt = latest.Ts;
                         if (!up)
@@ -191,16 +196,17 @@ namespace WtfNetWatch.Ui
                     if (tray != null) tray.Icon = App.Icon(sev);
                     if (Win != null) Win.Icon = App.Icon(sev);
                 }
-                if (tray != null) tray.ToolTipText = up ? App.DisplayName + " — " + text : "Связи нет уже " + downFor + " с";
+                string prefix = lastMode ? "IPv6 · " : "";
+                if (tray != null) tray.ToolTipText = prefix + (up ? App.DisplayName + " — " + text : "Проверки не проходят " + downFor + " с");
 
                 if (hasPulse && up != lastUp)
                 {
                     // Уведомления идут через общую очередь, а не напрямую: так все
                     // они проходят одни и те же правила и паузу между повторами.
                     if (!up && App.Cfg2.NotifyOnOutage)
-                        Store.Raise("outage", "Проверки связи не проходят", "Контрольные запросы не завершены. Причина уточняется полным замером.", 3, 20);
+                        Store.Raise(prefix + "outage", prefix + "Проверки связи не проходят", "Контрольные запросы не завершены. Причина уточняется полным замером.", 3, 20);
                     else if (up && App.Cfg2.NotifyOnRecover)
-                        Store.Raise("recover", "Связь вернулась",
+                        Store.Raise(prefix + "recover", prefix + "Связь вернулась",
                             lastOutageStart.HasValue
                                 ? "Проверки снова проходят. Перерыв: " + Math.Max(0, (int)(pulseAt - lastOutageStart.Value).TotalSeconds) + " с."
                                 : "Внешние проверки снова проходят.", 0, 20);
@@ -208,12 +214,13 @@ namespace WtfNetWatch.Ui
                 }
                 if (up) lastOutageStart = null;
 
-                if (App.Cfg2.NotifyOnVerdict && lastVerdict != null && lastVerdict != verdict && up)
-                    Store.Raise("verdict:" + verdict, "Диагноз сменился", text, sev, 90);
-                lastVerdict = verdict;
+                if (App.Cfg2.NotifyOnVerdict && lastVerdict != null && verdict != "" && lastVerdict != verdict && up)
+                    Store.Raise("verdict:" + verdict, prefix + "Диагноз сменился", text, sev, 90);
+                if (verdict != "") lastVerdict = verdict;
             }
             catch { }
         }
         static string lastVerdict;
+        static bool lastMode;
     }
 }
